@@ -4,7 +4,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
 import {
   ShieldCheck,
-  Loader2,
   Lock,
   Flame,
   Heart,
@@ -14,14 +13,9 @@ import {
   Clock,
   Wand2,
   Crown,
-  LogOut,
   Flag,
-  Volume2,
-  VolumeX,
-  Radio,
   Pencil,
   UserRound,
-  X,
 } from "lucide-react";
 import {
   ALL_USED_INDICES,
@@ -42,6 +36,16 @@ import { ProUpgradeModal } from "@/components/ProUpgradeModal";
 import { ProFeaturesBar, SyncedTopic } from "@/components/ProFeaturesBar";
 import { MatchingModeBar } from "@/components/MatchingModeBar";
 import { ReportModal } from "@/components/ReportModal";
+import {
+  AmbientBackground,
+  AppHeader,
+  CloudMascot,
+  GlassCard,
+  Modal,
+  PillButton,
+  SoftButton,
+} from "@/components/cloud-ui";
+import type { HeaderMenuItem } from "@/components/cloud-ui/AppHeader";
 import { supabase } from "@/lib/supabase";
 
 type CallState = "idle" | "searching" | "connected";
@@ -215,7 +219,6 @@ export default function RandomAvatarChatPage() {
         0
       );
       window.history.replaceState({}, "", "/");
-      // WebhookのDB反映がわずかに遅れた場合も拾えるよう1.5秒後にも再取得
       profileReloadTimer = setTimeout(() => {
         loadUserProfile();
       }, 1500);
@@ -1059,9 +1062,14 @@ export default function RandomAvatarChatPage() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-rose-50 via-sky-50 to-violet-100 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-sky-500 animate-spin" />
-      </div>
+      <AmbientBackground variant="auth">
+        <div className="relative z-10 flex flex-col items-center gap-4">
+          <CloudMascot face="•ᴗ•" className="animate-pulse" />
+          <p className="text-xs font-extrabold tracking-wide" style={{ color: "var(--cloud-muted)" }}>
+            読み込み中...
+          </p>
+        </div>
+      </AmbientBackground>
     );
   }
 
@@ -1072,413 +1080,417 @@ export default function RandomAvatarChatPage() {
   const evolutionInfo = getEvolutionLevel(callSeconds);
   const currentSpeciesMeta = AVATAR_SPECIES.find((s) => s.id === species);
 
+  const headerMenuItems: HeaderMenuItem[] = [
+    {
+      key: "display-name",
+      label: "共通アカウントの表示名",
+      icon: "✏️",
+      note: displayName || "表示名を設定",
+      onSelect: () => {
+        setNameDraft(displayName);
+        setNameError("");
+        setNameEditorOpen(true);
+      },
+    },
+    {
+      key: "plan",
+      label: profile.is_pro ? "PROメンバーシップ" : "Freeプラン",
+      icon: "👑",
+      note: profile.is_pro ? "プランの確認・管理" : "通話時間・機能の上限を解除",
+      onSelect: () => openProModal(),
+    },
+    {
+      key: "sound",
+      label: soundFxEnabled ? "UIサウンド: ON" : "UIサウンド: OFF",
+      icon: soundFxEnabled ? "🔊" : "🔇",
+      note: "タップで効果音を切り替え",
+      onSelect: () => setSoundFxEnabled((prev) => !prev),
+    },
+  ];
+
   return (
-    <main
-      onClickCapture={handleGlobalButtonSound}
-      className="weet-shell min-h-screen text-slate-700 flex flex-col items-center justify-center p-4 relative overflow-hidden"
-    >
-      <div className="absolute top-[-12%] left-[-8%] w-[28rem] h-[28rem] bg-pink-200/50 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute top-[25%] right-[-10%] w-[26rem] h-[26rem] bg-sky-200/50 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-[-12%] left-[25%] w-[28rem] h-[28rem] bg-violet-200/50 rounded-full blur-3xl pointer-events-none" />
+    <AmbientBackground variant="app" className="weet-app-shell">
+      <div
+        onClickCapture={handleGlobalButtonSound}
+        className="weet-content"
+      >
+        <AppHeader
+          appName="WEET"
+          menuHeading={displayName || "マイメニュー"}
+          menuItems={headerMenuItems}
+          onSignOut={handleLogout}
+        />
 
-      <ProUpgradeModal
-        isOpen={proModalOpen}
-        onClose={() => setProModalOpen(false)}
-        profile={profile}
-        highlightReason={proModalReason}
-      />
+        <ProUpgradeModal
+          isOpen={proModalOpen}
+          onClose={() => setProModalOpen(false)}
+          profile={profile}
+          highlightReason={proModalReason}
+        />
 
-      {nameEditorOpen && (
-        <div className="name-editor-backdrop">
-          <section
-            className="name-editor-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="name-editor-title"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <h2 id="name-editor-title">共通アカウントの表示名</h2>
-              <button
+        {/* 共通アカウントの表示名編集モーダル */}
+        <Modal
+          open={nameEditorOpen}
+          onClose={() => {
+            if (!nameSaving) setNameEditorOpen(false);
+          }}
+          ariaLabel="共通アカウントの表示名"
+          className="!max-w-[420px]"
+        >
+          <p className="eyebrow">SHIMRE アカウント共通</p>
+          <h2 className="text-lg font-extrabold mb-1.5" style={{ color: "var(--cloud-ink)" }}>
+            共通アカウントの表示名
+          </h2>
+          <p className="text-xs leading-relaxed mb-4" style={{ color: "var(--cloud-muted)" }}>
+            ここで変更するとWENOWにも反映されます。2〜20文字で入力してください。
+          </p>
+          <form onSubmit={saveDisplayName} className="space-y-3">
+            <label className="sr-only" htmlFor="shared-display-name">表示名</label>
+            <input
+              id="shared-display-name"
+              className="cloud-input"
+              value={nameDraft}
+              onChange={(event) => setNameDraft(event.target.value)}
+              autoComplete="nickname"
+              maxLength={40}
+              required
+            />
+            {nameError && (
+              <p className="message message-error" role="alert">
+                {nameError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2.5 pt-2">
+              <SoftButton
                 type="button"
                 onClick={() => setNameEditorOpen(false)}
-                className="rounded-full p-2 text-slate-500 hover:bg-white"
-                aria-label="閉じる"
                 disabled={nameSaving}
+                className="!min-h-[42px] text-xs"
               >
-                <X className="h-4 w-4" />
-              </button>
+                キャンセル
+              </SoftButton>
+              <SoftButton
+                type="submit"
+                variant="primary"
+                disabled={nameSaving}
+                className="!w-auto !mt-0 !min-h-[42px] !px-6 text-xs"
+              >
+                {nameSaving ? "保存中..." : "保存"}
+              </SoftButton>
             </div>
-            <p>ここで変更するとWENOWにも反映されます。2〜20文字で入力してください。</p>
-            <form onSubmit={saveDisplayName}>
-              <label className="sr-only" htmlFor="shared-display-name">表示名</label>
-              <input
-                id="shared-display-name"
-                className="name-editor-input"
-                value={nameDraft}
-                onChange={(event) => setNameDraft(event.target.value)}
-                autoComplete="nickname"
-                maxLength={40}
-                required
-              />
-              {nameError && <p className="name-editor-error" role="alert">{nameError}</p>}
-              <div className="name-editor-actions">
-                <button
-                  type="button"
-                  onClick={() => setNameEditorOpen(false)}
-                  disabled={nameSaving}
-                >
-                  キャンセル
-                </button>
-                <button className="name-editor-save" type="submit" disabled={nameSaving}>
-                  {nameSaving ? "保存中..." : "保存"}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+          </form>
+        </Modal>
 
-      {/* 通報・ブロックモーダル */}
-      <ReportModal
-        isOpen={reportModalOpen}
-        onClose={() => setReportModalOpen(false)}
-        reporterId={profile.id}
-        onReported={() => {
-          setStatusText("通報を受け付け、相手をブロックしました");
-          endCall();
-        }}
-      />
-
-      {/* Stripe決済完了・キャンセルバナー */}
-      {checkoutBanner && (
-        <div className="mb-3 px-5 py-2.5 rounded-full bg-amber-100/90 border border-amber-300 backdrop-blur-xl shadow-sm text-xs font-extrabold text-amber-900 flex items-center gap-3 z-10">
-          <span>{checkoutBanner}</span>
-          <button
-            onClick={() => setCheckoutBanner(null)}
-            className="text-amber-700 hover:text-amber-950 underline cursor-pointer"
-          >
-            閉じる
-          </button>
-        </div>
-      )}
-
-      {activeReunionToken && (
-        <div className="mb-3 px-5 py-2.5 rounded-full bg-pink-100/80 border border-pink-200/90 ring-1 ring-inset ring-white/80 backdrop-blur-xl shadow-sm text-xs font-bold text-pink-700 flex items-center gap-2 z-10">
-          <Sparkles className="w-4 h-4 text-pink-500 animate-spin" />
-          {reunionValid === false ? (
-            <span>この再会パスは期限切れ（7日経過）または無効です</span>
-          ) : (
-            <span>一期一会・再会パスでアクセス中（専用の2人ルームに入室できます）</span>
-          )}
-        </div>
-      )}
-
-      {/* ブランドロゴヘッダー */}
-      <div className="mb-3 flex items-center justify-center gap-3 z-10 select-none">
-        <img
-          src="/logo.png"
-          alt="WEET ロゴ"
-          className="w-11 h-11 rounded-2xl object-cover shadow-[0_6px_20px_rgba(139,92,246,0.18)] ring-2 ring-white/90"
-        />
-        <span className="text-3xl font-black tracking-wider bg-gradient-to-r from-pink-400 via-violet-400 to-sky-400 bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(255,255,255,0.9)]">
-          WEET
-        </span>
-      </div>
-
-      {/* 上部ステータスバー（高精細フロストガラス） */}
-      <div className="mb-3.5 flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-[2rem] bg-white/45 border border-white/80 ring-1 ring-inset ring-white/70 backdrop-blur-2xl shadow-[0_8px_32px_rgba(148,163,184,0.12)] z-10">
-        <button
-          type="button"
-          onClick={() => {
-            setNameDraft(displayName);
-            setNameError("");
-            setNameEditorOpen(true);
+        {/* 通報・ブロックモーダル */}
+        <ReportModal
+          isOpen={reportModalOpen}
+          onClose={() => setReportModalOpen(false)}
+          reporterId={profile.id}
+          onReported={() => {
+            setStatusText("通報を受け付け、相手をブロックしました");
+            endCall();
           }}
-          className="profile-name-trigger flex items-center gap-1.5 rounded-full border bg-white/85 px-3.5 py-1.5 text-xs font-extrabold text-violet-700 transition hover:bg-white"
-          title="共通アカウントの表示名を変更"
-        >
-          <UserRound className="h-3.5 w-3.5 shrink-0" />
-          <span>{displayName}</span>
-          <Pencil className="h-3 w-3 shrink-0 text-violet-400" />
-        </button>
-        <button
-          onClick={() => openProModal()}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border ring-1 ring-inset ring-white/70 shadow-xs text-xs font-extrabold transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95 ${
-            profile.is_pro
-              ? "bg-gradient-to-r from-amber-200 via-pink-200 to-violet-200 border-amber-300/80 text-amber-950"
-              : "bg-white/85 border-slate-200/60 text-slate-600 hover:bg-white"
-          }`}
-        >
-          <Crown className={`w-3.5 h-3.5 ${profile.is_pro ? "text-amber-600" : "text-slate-400"}`} />
-          <span>{profile.is_pro ? "PRO会員" : "Freeプラン"}</span>
-        </button>
-
-        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/75 border border-white/90 text-xs font-semibold text-slate-600">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-          <span>生映像送信なし</span>
-        </div>
-
-        <div
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${
-            relayVerified
-              ? "bg-emerald-50/90 border-emerald-200 text-emerald-700"
-              : "bg-white/75 border-white/90 text-slate-500"
-          }`}
-        >
-          <Lock className="w-3.5 h-3.5 text-emerald-500" />
-          <span>{relayVerified ? "IP完全隠蔽OK" : "TURN保護"}</span>
-        </div>
-
-        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-50/90 border border-sky-200/80 text-xs font-bold text-sky-700">
-          <Flame className="w-3.5 h-3.5 text-sky-500" />
-          <span>
-            残り {remainingCalls}/{currentPlan.dailyCalls}回
-          </span>
-        </div>
-
-        {callState === "connected" && (
-          <>
-            <div
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-extrabold font-mono ${
-                remainingSeconds <= 20
-                  ? "bg-rose-100 border-rose-300 text-rose-700 animate-pulse"
-                  : "bg-violet-50/90 border-violet-200 text-violet-700"
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              <span>{formatDuration(remainingSeconds)}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50/90 border border-amber-200 text-xs font-bold text-amber-700">
-              <Wand2 className="w-3.5 h-3.5 text-amber-500" />
-              <span>{evolutionInfo.title}</span>
-            </div>
-          </>
-        )}
-
-        {/* UIサウンドON/OFFボタン */}
-        <button
-          onClick={() => setSoundFxEnabled(!soundFxEnabled)}
-          className={`p-1.5 rounded-full border transition-all duration-200 cursor-pointer active:scale-90 ${
-            soundFxEnabled
-              ? "bg-sky-100/80 border-sky-200 text-sky-600 hover:bg-sky-200/70"
-              : "bg-white/70 border-slate-200/70 text-slate-400 hover:text-slate-600"
-          }`}
-          title={soundFxEnabled ? "UIサウンドON" : "UIサウンドOFF"}
-        >
-          {soundFxEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-        </button>
-
-        <button
-          onClick={handleLogout}
-          className="p-1.5 rounded-full bg-white/75 hover:bg-rose-50 border border-white/90 hover:border-rose-200 text-slate-400 hover:text-rose-500 transition-all duration-200 cursor-pointer active:scale-90"
-          title="ログアウト"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      {/* 気分タグ＆プライベートスペース作成バー */}
-      {!activeReunionToken && (
-        <MatchingModeBar
-          isPro={profile.is_pro}
-          isIdle={callState === "idle"}
-          moodTag={moodTag}
-          onSelectMoodTag={setMoodTag}
-          privateSpaceCode={privateSpaceCode}
-          onCreatePrivateSpace={handleCreatePrivateSpace}
-          onExitPrivateSpace={handleExitPrivateSpace}
-          onOpenProModal={openProModal}
         />
-      )}
 
-      {/* 再会パス発行カード */}
-      {issuedReunionUrl && (
-        <div className="mb-4 w-full max-w-xl p-4 rounded-[1.8rem] bg-white/80 border border-pink-200 ring-1 ring-inset ring-white backdrop-blur-2xl shadow-lg shadow-pink-200/30 z-10">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-extrabold text-pink-600 flex items-center gap-1.5">
-              <Heart className="w-4 h-4 fill-pink-400 text-pink-400" />
-              一期一会・再会パスが発行されました！（7日間有効）
-            </span>
-            <button
-              onClick={() => setIssuedReunionUrl(null)}
-              className="text-xs font-bold text-slate-400 hover:text-slate-600 cursor-pointer"
+        {/* Stripe決済完了・キャンセルバナー */}
+        {checkoutBanner && (
+          <GlassCard className="w-full !py-2.5 !px-4 flex items-center justify-between gap-3">
+            <span className="text-xs font-extrabold">{checkoutBanner}</span>
+            <SoftButton
+              type="button"
+              variant="text"
+              onClick={() => setCheckoutBanner(null)}
+              className="!py-1 !px-2.5"
             >
               閉じる
-            </button>
-          </div>
-          <p className="text-[11px] text-slate-500 mb-2.5">
-            お互いが「また話したい」を押したため専用リンクが生成されました。保存しておくと2人だけで再会できます。
-          </p>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              readOnly
-              value={issuedReunionUrl}
-              className="w-full px-3.5 py-2 rounded-xl bg-white/95 border border-pink-100 text-xs text-slate-700 font-mono"
-            />
-            <button
-              onClick={copyReunionUrl}
-              className="flex items-center gap-1 px-4 py-2 rounded-xl bg-pink-400 hover:bg-pink-300 text-white font-bold text-xs whitespace-nowrap transition shadow-sm cursor-pointer active:scale-95"
-            >
-              {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedLink ? "コピー完了" : "コピー"}
-            </button>
-          </div>
-        </div>
-      )}
+            </SoftButton>
+          </GlassCard>
+        )}
 
-      {/* メイン通話エリア（デュアル・グラスビューポート） */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 w-full max-w-4xl z-10">
-        {/* 相手側カード */}
-        <div
-          className={`relative aspect-[4/3] rounded-[2.2rem] bg-white/60 border backdrop-blur-2xl overflow-hidden flex items-center justify-center transition-all duration-300 ring-1 ring-inset ring-white/90 ${
-            callState === "connected"
-              ? "border-violet-200/90 shadow-[0_16px_48px_rgba(139,92,246,0.16)]"
-              : "border-white/90 shadow-[0_12px_40px_rgba(148,163,184,0.16)]"
-          }`}
-        >
-          <div className="absolute top-3.5 left-4 flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/85 border border-white text-[11px] font-extrabold text-violet-600 shadow-xs z-10">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                callState === "connected" ? "bg-emerald-400 animate-pulse" : "bg-slate-300"
-              }`}
-            />
-            <span>PARTNER</span>
-          </div>
+        {activeReunionToken && (
+          <GlassCard className="w-full !py-2.5 !px-4 flex items-center justify-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#d66688] animate-spin" />
+            <span className="text-xs font-bold text-[#a54f69]">
+              {reunionValid === false
+                ? "この再会パスは期限切れ（7日経過）または無効です"
+                : "一期一会・再会パスでアクセス中（専用の2人ルームに入室できます）"}
+            </span>
+          </GlassCard>
+        )}
 
-          {partnerReunionAgree && callState === "connected" && !privateSpaceCode && (
-            profile.is_pro ? (
-              <span className="absolute top-3.5 right-4 px-3 py-1 rounded-full bg-pink-100/95 border border-pink-200 text-[11px] font-extrabold text-pink-600 z-10 animate-bounce shadow-xs">
-                相手も「また話したい」♡
-              </span>
-            ) : (
-              <button
-                onClick={() => openProModal("相手が「また話したい♡」を送っています！PROでロック解除して再会しよう")}
-                className="absolute top-3.5 right-4 px-3 py-1 rounded-full bg-gradient-to-r from-pink-400 to-amber-400 text-white text-[11px] font-extrabold z-10 shadow-md animate-bounce cursor-pointer active:scale-95"
-              >
-                🔒 相手が「また話したい♡」送信！（PROで解除）
-              </button>
-            )
-          )}
+        {/* 上部ステータスバー */}
+        <GlassCard className="w-full !py-2.5 !px-3.5 flex flex-wrap items-center justify-center gap-2">
+          <PillButton
+            type="button"
+            tone="lilac"
+            onClick={() => {
+              setNameDraft(displayName);
+              setNameError("");
+              setNameEditorOpen(true);
+            }}
+            className="!min-h-[32px] !px-3 text-xs flex items-center gap-1.5 max-w-[190px]"
+            title="共通アカウントの表示名を変更"
+          >
+            <UserRound className="h-3.5 w-3.5 shrink-0 text-[#6b5692]" />
+            <span className="truncate">{displayName}</span>
+            <Pencil className="h-3 w-3 shrink-0 text-[#8d78ad]" />
+          </PillButton>
 
-          {/* 通話中の通報・ブロックボタン */}
+          <PillButton
+            type="button"
+            tone={profile.is_pro ? "pink" : "plain"}
+            onClick={() => openProModal()}
+            className="!min-h-[32px] !px-3 text-xs flex items-center gap-1.5"
+          >
+            <Crown className={`w-3.5 h-3.5 ${profile.is_pro ? "text-amber-600" : "text-[#89869b]"}`} />
+            <span>{profile.is_pro ? "PRO会員" : "Freeプラン"}</span>
+          </PillButton>
+
+          <span className="cloud-chip cloud-chip-mint">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>生映像送信なし</span>
+          </span>
+
+          <span className={`cloud-chip ${relayVerified ? "cloud-chip-mint" : ""}`}>
+            <Lock className="w-3.5 h-3.5 text-[#3f765f]" />
+            <span>{relayVerified ? "IP完全隠蔽OK" : "TURN保護"}</span>
+          </span>
+
+          <span className="cloud-chip cloud-chip-sky">
+            <Flame className="w-3.5 h-3.5" />
+            <span>
+              残り {remainingCalls}/{currentPlan.dailyCalls}回
+            </span>
+          </span>
+
           {callState === "connected" && (
-            <button
-              onClick={() => setReportModalOpen(true)}
-              className="absolute bottom-3.5 right-4 px-3 py-1.5 rounded-full bg-white/85 hover:bg-rose-50 border border-slate-200/80 hover:border-rose-200 text-[11px] font-bold text-slate-500 hover:text-rose-600 flex items-center gap-1 shadow-xs transition-all duration-200 z-10 cursor-pointer active:scale-95"
-              title="不快な相手を通報・ブロック"
-            >
-              <Flag className="w-3 h-3" />
-              <span>通報</span>
-            </button>
+            <>
+              <span
+                className={`cloud-chip font-mono ${
+                  remainingSeconds <= 20 ? "cloud-chip-pink animate-pulse" : "cloud-chip-lilac"
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{formatDuration(remainingSeconds)}</span>
+              </span>
+
+              <span className="cloud-chip cloud-chip-amber">
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>{evolutionInfo.title}</span>
+              </span>
+            </>
           )}
+        </GlassCard>
 
-          <canvas ref={remoteCanvasRef} width={480} height={360} className="w-full h-full object-cover" />
-          <audio ref={remoteAudioRef} autoPlay playsInline suppressHydrationWarning />
+        {/* 気分タグ＆プライベートスペース作成バー */}
+        {!activeReunionToken && (
+          <MatchingModeBar
+            isPro={profile.is_pro}
+            isIdle={callState === "idle"}
+            moodTag={moodTag}
+            onSelectMoodTag={setMoodTag}
+            privateSpaceCode={privateSpaceCode}
+            onCreatePrivateSpace={handleCreatePrivateSpace}
+            onExitPrivateSpace={handleExitPrivateSpace}
+            onOpenProModal={openProModal}
+          />
+        )}
 
-          {callState !== "connected" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/45 backdrop-blur-md">
-              {callState === "searching" ? (
-                <div className="relative flex flex-col items-center">
-                  <div className="w-16 h-16 rounded-full bg-violet-100/80 flex items-center justify-center relative mb-3">
-                    <span className="absolute inset-0 rounded-full bg-violet-300/40 animate-ping" />
-                    <Radio className="w-7 h-7 text-violet-500 animate-pulse" />
-                  </div>
-                  <p className="text-sm font-extrabold text-slate-700">
-                    {privateSpaceCode
-                      ? "友達の入室を待機中..."
-                      : activeReunionToken
-                      ? "相手の入室を待機中..."
-                      : "お話し相手を探しています..."}
-                  </p>
-                  <p className="text-[11px] font-medium text-slate-400 mt-0.5">
-                    完全匿名・暗号化リレー準備完了
-                  </p>
-                </div>
+        {/* 再会パス発行カード */}
+        {issuedReunionUrl && (
+          <GlassCard className="w-full max-w-xl !p-4">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-extrabold text-[#a54f69] flex items-center gap-1.5">
+                <Heart className="w-4 h-4 fill-[#f3a5bd] text-[#d66688]" />
+                一期一会・再会パスが発行されました！（7日間有効）
+              </span>
+              <SoftButton
+                type="button"
+                variant="text"
+                onClick={() => setIssuedReunionUrl(null)}
+                className="!py-1 !px-2"
+              >
+                閉じる
+              </SoftButton>
+            </div>
+            <p className="text-[11px] mb-2.5" style={{ color: "var(--cloud-muted)" }}>
+              お互いが「また話したい」を押したため専用リンクが生成されました。保存しておくと2人だけで再会できます。
+            </p>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                readOnly
+                value={issuedReunionUrl}
+                className="cloud-input font-mono text-xs !min-h-[42px]"
+              />
+              <PillButton
+                type="button"
+                tone="pink"
+                onClick={copyReunionUrl}
+                className="!min-h-[42px] !px-4 flex items-center gap-1.5 text-xs whitespace-nowrap text-[#a54f69]"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedLink ? "コピー完了" : "コピー"}
+              </PillButton>
+            </div>
+          </GlassCard>
+        )}
+
+        {/* メイン通話エリア（デュアル・グラスビューポート） */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+          {/* 相手側カード */}
+          <GlassCard
+            elevated={callState === "connected"}
+            className="weet-viewport-card"
+          >
+            <div className="cloud-chip !min-h-[28px] !px-2.5 text-[11px] font-extrabold text-[#6b5692] absolute top-3.5 left-3.5 z-10">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  callState === "connected" ? "bg-emerald-400 animate-pulse" : "bg-[#b9b4c7]"
+                }`}
+              />
+              <span>PARTNER</span>
+            </div>
+
+            {partnerReunionAgree && callState === "connected" && !privateSpaceCode && (
+              profile.is_pro ? (
+                <span className="cloud-chip cloud-chip-pink !min-h-[28px] !px-2.5 text-[11px] font-extrabold absolute top-3.5 right-3.5 z-10 animate-bounce">
+                  相手も「また話したい」♡
+                </span>
               ) : (
-                <div className="flex flex-col items-center text-slate-400">
-                  <div className="w-12 h-12 rounded-2xl bg-white/80 border border-white flex items-center justify-center shadow-xs mb-2">
-                    <Sparkles className="w-5 h-5 text-violet-300" />
+                <PillButton
+                  type="button"
+                  tone="pink"
+                  onClick={() => openProModal("相手が「また話したい♡」を送っています！PROでロック解除して再会しよう")}
+                  className="!min-h-[30px] !px-3 text-[11px] absolute top-3.5 right-3.5 z-10 animate-bounce text-[#a54f69]"
+                >
+                  🔒 相手が「また話したい♡」送信！（PROで解除）
+                </PillButton>
+              )
+            )}
+
+            {callState === "connected" && (
+              <PillButton
+                type="button"
+                tone="plain"
+                onClick={() => setReportModalOpen(true)}
+                className="!min-h-[30px] !px-3 text-[11px] absolute bottom-3.5 right-3.5 z-10 flex items-center gap-1 text-[#a54f69]"
+                title="不快な相手を通報・ブロック"
+              >
+                <Flag className="w-3 h-3" />
+                <span>通報</span>
+              </PillButton>
+            )}
+
+            <canvas ref={remoteCanvasRef} width={480} height={360} className="w-full h-full object-cover" />
+            <audio ref={remoteAudioRef} autoPlay playsInline suppressHydrationWarning />
+
+            {callState !== "connected" && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/45 backdrop-blur-md p-4 text-center">
+                {callState === "searching" ? (
+                  <div className="flex flex-col items-center">
+                    <div className="mb-3 animate-bounce">
+                      <CloudMascot face="•o•" />
+                    </div>
+                    <p className="text-sm font-extrabold" style={{ color: "var(--cloud-ink)" }}>
+                      {privateSpaceCode
+                        ? "友達の入室を待機中..."
+                        : activeReunionToken
+                        ? "相手の入室を待機中..."
+                        : "お話し相手を探しています..."}
+                    </p>
+                    <p className="text-[11px] font-semibold mt-1" style={{ color: "var(--cloud-muted)" }}>
+                      完全匿名・暗号化リレー準備完了
+                    </p>
                   </div>
-                  <p className="text-xs font-bold">まだつながっていません</p>
-                </div>
-              )}
+                ) : (
+                  <div className="flex flex-col items-center">
+                    <div className="mb-2.5 opacity-90">
+                      <CloudMascot size="sm" face="•ᴗ•" />
+                    </div>
+                    <p className="text-xs font-bold" style={{ color: "var(--cloud-muted)" }}>
+                      まだつながっていません
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </GlassCard>
+
+          {/* 自分側カード */}
+          <GlassCard
+            className="weet-viewport-card"
+            style={{
+              boxShadow: `0 14px 40px ${theme.glow}, -4px -4px 12px rgba(255, 255, 255, 0.85)`,
+            }}
+          >
+            <div className="cloud-chip cloud-chip-sky !min-h-[28px] !px-2.5 text-[11px] font-extrabold absolute top-3.5 left-3.5 z-10">
+              <span className="w-2 h-2 rounded-full bg-sky-400" />
+              <span>YOU（カメラ非公開）</span>
             </div>
-          )}
+
+            {currentSpeciesMeta && (
+              <div className="cloud-chip !min-h-[28px] !px-2.5 text-[11px] font-bold absolute top-3.5 right-3.5 z-10">
+                {currentSpeciesMeta.emoji} {currentSpeciesMeta.label}
+              </div>
+            )}
+
+            <video ref={localVideoRef} className="hidden" playsInline muted />
+            <canvas ref={localCanvasRef} width={480} height={360} className="w-full h-full object-cover" />
+          </GlassCard>
         </div>
 
-        {/* 自分側カード */}
-        <div
-          className="relative aspect-[4/3] rounded-[2.2rem] bg-white/60 border border-white/90 ring-1 ring-inset ring-white/90 backdrop-blur-2xl shadow-[0_12px_40px_rgba(148,163,184,0.16)] overflow-hidden flex items-center justify-center transition-all duration-300"
-          style={{
-            boxShadow: `0 14px 42px ${theme.glow}`,
-          }}
-        >
-          <div className="absolute top-3.5 left-4 flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/85 border border-white text-[11px] font-extrabold text-sky-600 shadow-xs z-10">
-            <span className="w-2 h-2 rounded-full bg-sky-400" />
-            <span>YOU（カメラ非公開）</span>
-          </div>
-
-          {currentSpeciesMeta && (
-            <div className="absolute top-3.5 right-4 px-2.5 py-1 rounded-full bg-white/80 border border-white text-[11px] font-bold text-slate-600 shadow-xs z-10">
-              {currentSpeciesMeta.emoji} {currentSpeciesMeta.label}
-            </div>
-          )}
-
-          <video ref={localVideoRef} className="hidden" playsInline muted />
-          <canvas ref={localCanvasRef} width={480} height={360} className="w-full h-full object-cover" />
+        {/* ステータスインジケーターピル */}
+        <div className="cloud-chip !min-h-[36px] !px-4">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              callState === "connected"
+                ? "bg-emerald-400 animate-pulse"
+                : callState === "searching"
+                ? "bg-amber-400 animate-ping"
+                : isAiReady
+                ? "bg-sky-400"
+                : "bg-[#b9b4c7]"
+            }`}
+          />
+          <p className="text-xs font-bold" style={{ color: "var(--cloud-ink)" }}>
+            {statusText}
+          </p>
         </div>
-      </div>
 
-      {/* ステータスインジケーターピル */}
-      <div className="mt-3.5 px-4 py-1.5 rounded-full bg-white/60 border border-white/85 backdrop-blur-md shadow-2xs flex items-center gap-2 z-10">
-        <span
-          className={`w-2 h-2 rounded-full ${
-            callState === "connected"
-              ? "bg-emerald-400 animate-pulse"
-              : callState === "searching"
-              ? "bg-amber-400 animate-ping"
-              : isAiReady
-              ? "bg-sky-400"
-              : "bg-slate-300"
-          }`}
+        <ProFeaturesBar
+          isPro={profile.is_pro}
+          voicePreset={voicePreset}
+          onSelectVoice={handleSelectVoice}
+          isConnected={callState === "connected"}
+          activeTopic={activeTopic}
+          onDrawTopic={handleDrawTopic}
+          onOpenProModal={openProModal}
         />
-        <p className="text-xs font-bold text-slate-600">{statusText}</p>
+
+        <AvatarControls
+          isPro={profile.is_pro}
+          onOpenProModal={openProModal}
+          species={species}
+          setSpecies={setSpecies}
+          theme={theme}
+          setTheme={setTheme}
+          avatarStyle={avatarStyle}
+          setAvatarStyle={setAvatarStyle}
+          callState={callState}
+          isAiReady={isAiReady}
+          remainingCalls={remainingCalls}
+          reunionValid={reunionValid}
+          activeReunionToken={activeReunionToken}
+          myReunionAgree={myReunionAgree}
+          isMuted={isMuted}
+          onStartSearch={() => startSearch()}
+          onToggleReunionAgree={handleToggleReunionAgree}
+          onSkipToNext={() => skipToNext(true)}
+          onToggleMute={toggleMute}
+          onEndCall={endCall}
+        />
       </div>
-
-      <ProFeaturesBar
-        isPro={profile.is_pro}
-        voicePreset={voicePreset}
-        onSelectVoice={handleSelectVoice}
-        isConnected={callState === "connected"}
-        activeTopic={activeTopic}
-        onDrawTopic={handleDrawTopic}
-        onOpenProModal={openProModal}
-      />
-
-      <AvatarControls
-        isPro={profile.is_pro}
-        onOpenProModal={openProModal}
-        species={species}
-        setSpecies={setSpecies}
-        theme={theme}
-        setTheme={setTheme}
-        avatarStyle={avatarStyle}
-        setAvatarStyle={setAvatarStyle}
-        callState={callState}
-        isAiReady={isAiReady}
-        remainingCalls={remainingCalls}
-        reunionValid={reunionValid}
-        activeReunionToken={activeReunionToken}
-        myReunionAgree={myReunionAgree}
-        isMuted={isMuted}
-        onStartSearch={() => startSearch()}
-        onToggleReunionAgree={handleToggleReunionAgree}
-        onSkipToNext={() => skipToNext(true)}
-        onToggleMute={toggleMute}
-        onEndCall={endCall}
-      />
-    </main>
+    </AmbientBackground>
   );
 }

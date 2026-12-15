@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { ShieldAlert, X, Loader2 } from "lucide-react";
-
+import { ShieldAlert, Loader2 } from "lucide-react";
+import { Modal, PillButton } from "@/components/cloud-ui";
 
 const REPORT_REASONS = [
   "暴言・誹謗中傷・ハラスメント",
@@ -21,8 +21,6 @@ type Props = {
 export function ReportModal({ isOpen, onClose, reporterId, onReported }: Props) {
   const [selectedReason, setSelectedReason] = useState(REPORT_REASONS[0]);
   const [submitting, setSubmitting] = useState(false);
-
-  if (!isOpen) return null;
 
   const handleSubmit = async () => {
     setSubmitting(true);
@@ -45,54 +43,56 @@ export function ReportModal({ isOpen, onClose, reporterId, onReported }: Props) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md">
-      <div className="w-full max-w-sm p-6 rounded-[2rem] bg-white/95 border border-white shadow-2xl relative">
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+    <Modal open={isOpen} onClose={onClose} ariaLabel="相手を通報・ブロック" className="!max-w-[420px]">
+      <div className="flex items-center gap-2 text-[#a54f69] font-extrabold text-base mb-1.5">
+        <ShieldAlert className="w-5 h-5" />
+        <span>相手を通報・ブロック</span>
+      </div>
+      <p className="text-xs mb-4 leading-relaxed" style={{ color: "var(--cloud-muted)" }}>
+        通報すると通話を即座に終了し、今後この相手と2度とマッチングしなくなります。
+      </p>
 
-        <div className="flex items-center gap-2 text-rose-600 font-extrabold text-base mb-1">
-          <ShieldAlert className="w-5 h-5" />
-          <span>相手を通報・ブロック</span>
-        </div>
-        <p className="text-xs text-slate-500 mb-4">
-          通報すると通話を即座に終了し、今後この相手と2度とマッチングしなくなります。
-        </p>
-
-        <div className="space-y-2 mb-5">
-          {REPORT_REASONS.map((r) => (
+      <div className="space-y-2 mb-5">
+        {REPORT_REASONS.map((r) => {
+          const active = selectedReason === r;
+          return (
             <label
               key={r}
-              className={`flex items-center gap-2.5 p-3 rounded-2xl border text-xs font-bold cursor-pointer transition ${
-                selectedReason === r
-                  ? "bg-rose-50 border-rose-300 text-rose-700"
-                  : "bg-slate-50/70 border-slate-200/70 text-slate-600 hover:bg-slate-100"
+              className={`flex items-center gap-2.5 p-3 rounded-[16px] border text-xs font-bold cursor-pointer transition ${
+                active
+                  ? "border-[#f4d0d9] text-[#a54f69]"
+                  : "border-white/90 hover:bg-white/80"
               }`}
+              style={{
+                background: active ? "rgba(255, 236, 241, 0.85)" : "rgba(255, 255, 255, 0.65)",
+                boxShadow: active
+                  ? "inset 2px 2px 5px rgba(165, 79, 105, 0.08)"
+                  : "3px 4px 10px rgba(143, 132, 164, 0.08), -2px -2px 6px rgba(255, 255, 255, 0.85)",
+              }}
             >
               <input
                 type="radio"
                 name="reportReason"
-                checked={selectedReason === r}
+                checked={active}
                 onChange={() => setSelectedReason(r)}
-                className="text-rose-500 focus:ring-rose-400"
+                className="accent-[#d66688]"
               />
               <span>{r}</span>
             </label>
-          ))}
-        </div>
-
-        <button
-          onClick={handleSubmit}
-          disabled={submitting}
-          className="w-full py-3 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-sm shadow-md shadow-rose-200 transition flex items-center justify-center gap-2 cursor-pointer"
-        >
-          {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-          <span>通報して通話を終了する</span>
-        </button>
+          );
+        })}
       </div>
-    </div>
+
+      <PillButton
+        type="button"
+        tone="pink"
+        onClick={handleSubmit}
+        disabled={submitting}
+        className="w-full !min-h-[48px] text-sm flex items-center justify-center gap-2 text-[#a54f69]"
+      >
+        {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+        <span>通報して通話を終了する</span>
+      </PillButton>
+    </Modal>
   );
 }

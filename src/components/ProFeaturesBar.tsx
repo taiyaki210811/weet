@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Mic2, Sparkles, Lock, Shuffle, Layers } from "lucide-react";
 import { VOICE_PRESETS, VoicePreset } from "@/lib/voiceChanger";
 import { TOPIC_DECKS, TopicDeckId } from "@/types/topics";
+import { GlassCard, PillButton } from "@/components/cloud-ui";
 
 export type SyncedTopic = {
   deckTitle: string;
@@ -56,46 +57,43 @@ export function ProFeaturesBar({
   };
 
   return (
-    <div className="w-full max-w-4xl mt-3 space-y-3 z-10">
+    <div className="w-full space-y-3">
       {/* ボイスチェンジャー選択バー */}
-      <div className="p-3.5 rounded-3xl bg-white/65 border border-white/90 backdrop-blur-xl shadow-sm flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 px-1">
-          <Mic2 className="w-4 h-4 text-violet-500" />
+      <GlassCard className="!py-3.5 !px-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-1.5 text-xs font-extrabold px-1" style={{ color: "var(--cloud-ink)" }}>
+          <Mic2 className="w-4 h-4 text-[#8d78ad]" />
           <span>ボイスチェンジャー</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {VOICE_PRESETS.map((v) => {
             const active = voicePreset === v.id;
             const locked = v.isPro && !isPro;
             return (
-              <button
+              <PillButton
                 key={v.id}
                 type="button"
+                tone={active ? "lilac" : "plain"}
                 onClick={() => handleVoiceClick(v.id, v.isPro)}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                  active
-                    ? "bg-gradient-to-r from-violet-400 to-sky-400 text-white shadow-xs"
-                    : locked
-                    ? "bg-slate-100/80 text-slate-400 border border-slate-200/80 hover:bg-amber-50 hover:text-amber-700"
-                    : "bg-white/90 text-slate-600 border border-slate-200/70 hover:bg-violet-50"
-                }`}
+                className={`!min-h-[36px] !px-3.5 text-xs flex items-center gap-1.5 ${
+                  active ? "is-active" : ""
+                } ${locked ? "is-locked" : ""}`}
               >
                 <span>{v.emoji}</span>
                 <span>{v.label}</span>
                 {locked && <Lock className="w-3 h-3 text-amber-500 ml-0.5" />}
-              </button>
+              </PillButton>
             );
           })}
         </div>
-      </div>
+      </GlassCard>
 
       {/* 通話中限定：同期お題カードデッキ */}
       {isConnected && (
-        <div className="p-4 rounded-3xl bg-white/75 border border-white/95 backdrop-blur-2xl shadow-md">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700">
-              <Layers className="w-4 h-4 text-pink-500" />
+        <GlassCard className="!p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold" style={{ color: "var(--cloud-ink)" }}>
+              <Layers className="w-4 h-4 text-[#b36b84]" />
               <span>トークお題カード（相手の画面にも同期）</span>
             </div>
 
@@ -104,55 +102,61 @@ export function ProFeaturesBar({
                 const active = selectedDeckId === deck.id;
                 const locked = deck.isPro && !isPro;
                 return (
-                  <button
+                  <PillButton
                     key={deck.id}
                     type="button"
+                    tone={active ? "pink" : "plain"}
                     onClick={() => handleDeckSelect(deck.id, deck.isPro)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
-                      active
-                        ? "bg-pink-400 text-white shadow-xs"
-                        : locked
-                        ? "bg-slate-100 text-slate-400 hover:bg-amber-50 hover:text-amber-700"
-                        : "bg-white text-slate-600 border border-slate-200 hover:bg-pink-50"
-                    }`}
+                    className={`!min-h-[32px] !px-3 text-[11px] flex items-center gap-1 ${
+                      active ? "is-active" : ""
+                    } ${locked ? "is-locked" : ""}`}
                   >
                     <span>{deck.emoji}</span>
                     <span>{deck.title}</span>
                     {locked && <Lock className="w-3 h-3 text-amber-500" />}
-                  </button>
+                  </PillButton>
                 );
               })}
 
-              <button
+              <PillButton
                 type="button"
+                tone="mint"
                 onClick={handleDrawCard}
-                className="ml-1 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-pink-400 to-amber-400 hover:opacity-95 text-white text-xs font-extrabold flex items-center gap-1 shadow-xs transition active:scale-95 cursor-pointer"
+                className="ml-1 !min-h-[34px] !px-3.5 text-xs flex items-center gap-1.5"
               >
-                <Shuffle className="w-3.5 h-3.5" />
+                <Shuffle className="w-3.5 h-3.5 text-[#3f765f]" />
                 <span>お題を引く</span>
-              </button>
+              </PillButton>
             </div>
           </div>
 
           {activeTopic ? (
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-pink-50/90 via-white to-violet-50/90 border border-pink-200/80 flex items-center justify-between gap-3">
+            <div
+              className="p-3.5 rounded-[20px] border border-white/95 flex items-center justify-between gap-3"
+              style={{
+                background: "linear-gradient(120deg, rgba(248, 220, 233, 0.55), rgba(255, 255, 255, 0.8), rgba(232, 225, 251, 0.55))",
+                boxShadow: "inset 1px 1px 2px rgba(255, 255, 255, 0.9)",
+              }}
+            >
               <div>
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-pink-600 mb-0.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold mb-1" style={{ color: "var(--cloud-eyebrow)" }}>
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>
                     {activeTopic.emoji} {activeTopic.deckTitle}（
                     {activeTopic.sender === "you" ? "あなたが引いたお題" : "相手が引いたお題"}）
                   </span>
                 </div>
-                <p className="text-sm font-extrabold text-slate-800">{activeTopic.question}</p>
+                <p className="text-sm font-extrabold" style={{ color: "var(--cloud-ink)" }}>
+                  {activeTopic.question}
+                </p>
               </div>
             </div>
           ) : (
-            <p className="text-xs text-slate-400 text-center py-1">
+            <p className="text-xs text-center py-1" style={{ color: "var(--cloud-muted)" }}>
               話題に迷ったら「お題を引く」を押すと2人の画面に同時にカードが出ます！
             </p>
           )}
-        </div>
+        </GlassCard>
       )}
     </div>
   );

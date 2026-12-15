@@ -18,6 +18,7 @@ import {
   THEMES,
   ThemeColor,
 } from "@/types/avatar";
+import { GlassCard, PillButton, SoftButton } from "@/components/cloud-ui";
 
 type CallState = "idle" | "searching" | "connected";
 
@@ -83,49 +84,55 @@ export function AvatarControls({
   };
 
   return (
-    <>
+    <div className="w-full space-y-3">
       {/* キャラクター（種族）選択ピッカー */}
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-white/65 border border-white/90 backdrop-blur-xl shadow-sm z-10">
-        <span className="text-xs font-semibold text-slate-400 mr-1 pl-1">アバター:</span>
+      <GlassCard className="!py-3 !px-4 flex flex-wrap items-center justify-center gap-2">
+        <span className="text-xs font-extrabold mr-1" style={{ color: "var(--cloud-muted)" }}>
+          アバター:
+        </span>
         {AVATAR_SPECIES.map((sp) => {
           const locked = Boolean(sp.isPro && !isPro);
+          const active = species === sp.id;
           return (
-            <button
+            <PillButton
               key={sp.id}
+              type="button"
+              tone={active ? "lilac" : "plain"}
               onClick={() => handleSelectSpecies(sp)}
-              className={`flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
-                species === sp.id
-                  ? "bg-gradient-to-r from-sky-200/90 to-violet-200/90 text-slate-800 border border-white shadow-xs scale-105"
-                  : locked
-                  ? "bg-slate-100/75 text-slate-400 hover:bg-amber-50 hover:text-amber-700 border border-slate-200/60"
-                  : "bg-white/50 text-slate-500 hover:bg-white/80 hover:text-slate-700 border border-transparent"
-              }`}
+              className={`!min-h-[36px] !px-3.5 text-xs flex items-center gap-1.5 ${
+                active ? "is-active" : ""
+              } ${locked ? "is-locked" : ""}`}
             >
               <span>{sp.emoji}</span>
               <span>{sp.label}</span>
               {locked && <Lock className="w-3 h-3 text-amber-500 ml-0.5" />}
-            </button>
+            </PillButton>
           );
         })}
-      </div>
+      </GlassCard>
 
       {/* 下部コントロールバー */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-center gap-4 px-6 py-3 rounded-full bg-white/70 border border-white/95 backdrop-blur-2xl shadow-[0_8px_30px_rgba(148,163,184,0.15)] z-10">
+      <GlassCard className="!py-3.5 !px-5 flex flex-wrap items-center justify-center gap-4">
         {/* パステルカラー選択 */}
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-400 mr-1">カラー:</span>
+          <span className="text-xs font-extrabold mr-0.5" style={{ color: "var(--cloud-muted)" }}>
+            カラー:
+          </span>
           {THEMES.map((t) => {
             const locked = Boolean(t.isPro && !isPro);
+            const active = theme.name === t.name;
             return (
               <button
                 key={t.name}
+                type="button"
                 onClick={() => handleSelectTheme(t)}
-                className={`relative w-6 h-6 rounded-full border-2 transition-transform cursor-pointer shadow-xs flex items-center justify-center ${
-                  theme.name === t.name
-                    ? "border-slate-700 scale-115"
-                    : "border-white opacity-85 hover:opacity-100"
+                className={`relative w-7 h-7 rounded-full border-2 transition-transform cursor-pointer flex items-center justify-center ${
+                  active ? "scale-115 border-[#5b5870]" : "border-white opacity-90 hover:opacity-100"
                 }`}
-                style={{ background: t.swatch }}
+                style={{
+                  background: t.swatch,
+                  boxShadow: "3px 4px 8px rgba(143, 132, 164, 0.16), -2px -2px 6px rgba(255, 255, 255, 0.9)",
+                }}
                 title={locked ? `${t.name}（PRO限定）` : t.name}
               >
                 {locked && <Lock className="w-3 h-3 text-white drop-shadow" />}
@@ -137,96 +144,103 @@ export function AvatarControls({
         {/* Human選択時のみ表示するワイヤー質感切替 */}
         {species === "human" && (
           <>
-            <div className="h-5 w-[1px] bg-slate-200" />
+            <div className="h-5 w-[1px] bg-[#9891a9]/20" />
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-slate-400 mr-1">質感:</span>
+              <span className="text-xs font-extrabold mr-0.5" style={{ color: "var(--cloud-muted)" }}>
+                質感:
+              </span>
               {AVATAR_STYLES.map((s) => (
-                <button
+                <PillButton
                   key={s.id}
+                  type="button"
+                  tone={avatarStyle === s.id ? "mint" : "plain"}
                   onClick={() => setAvatarStyle(s.id)}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
-                    avatarStyle === s.id
-                      ? "bg-slate-700 text-white shadow-xs"
-                      : "bg-white/60 text-slate-500 hover:text-slate-700"
+                  className={`!min-h-[32px] !px-3 text-xs ${
+                    avatarStyle === s.id ? "is-active" : ""
                   }`}
                 >
                   {s.label}
-                </button>
+                </PillButton>
               ))}
             </div>
           </>
         )}
 
-        <div className="h-5 w-[1px] bg-slate-200" />
+        <div className="h-5 w-[1px] bg-[#9891a9]/20 hidden sm:block" />
 
         {callState === "idle" ? (
-          <button
+          <SoftButton
+            type="button"
+            variant="primary"
             onClick={onStartSearch}
             disabled={
               !isAiReady ||
               (remainingCalls !== null && remainingCalls <= 0) ||
               reunionValid === false
             }
-            className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-sky-400 to-indigo-400 hover:from-sky-300 hover:to-indigo-300 disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-400 text-white font-bold text-sm transition-all shadow-md shadow-sky-200 cursor-pointer active:scale-95"
+            className="!w-auto !mt-0 !min-h-[48px] !px-7 text-sm"
           >
-            <PhoneCall className="w-4 h-4" />
-            {reunionValid === false
-              ? "無効な再会パスです"
-              : activeReunionToken
-              ? "再会ルームに入室する"
-              : remainingCalls !== null && remainingCalls <= 0
-              ? "本日の上限に達しました"
-              : "通話をはじめる"}
-          </button>
+            <PhoneCall className="w-4 h-4 text-[#756293]" />
+            <span>
+              {reunionValid === false
+                ? "無効な再会パスです"
+                : activeReunionToken
+                ? "再会ルームに入室する"
+                : remainingCalls !== null && remainingCalls <= 0
+                ? "本日の上限に達しました"
+                : "通話をはじめる"}
+            </span>
+          </SoftButton>
         ) : (
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             {callState === "connected" && (
               <>
-                <button
+                <PillButton
+                  type="button"
+                  tone={myReunionAgree ? "pink" : "plain"}
                   onClick={onToggleReunionAgree}
-                  className={`flex items-center gap-1.5 px-4 py-2 rounded-full border font-bold text-xs transition-all cursor-pointer active:scale-95 ${
-                    myReunionAgree
-                      ? "bg-pink-400 border-pink-300 text-white shadow-md shadow-pink-200"
-                      : "bg-pink-50 hover:bg-pink-100 border-pink-200 text-pink-600"
+                  className={`!min-h-[42px] !px-4 text-xs flex items-center gap-1.5 ${
+                    myReunionAgree ? "is-active text-[#a54f69]" : ""
                   }`}
                 >
-                  <Heart className={`w-4 h-4 ${myReunionAgree ? "fill-white" : ""}`} />
-                  {myReunionAgree ? "合意まち..." : "また話したい"}
-                </button>
+                  <Heart className={`w-4 h-4 ${myReunionAgree ? "fill-[#f3a5bd] text-[#d66688]" : "text-[#d66688]"}`} />
+                  <span>{myReunionAgree ? "合意まち..." : "また話したい"}</span>
+                </PillButton>
 
-                <button
+                <PillButton
+                  type="button"
+                  tone="mint"
                   onClick={onSkipToNext}
                   disabled={remainingCalls !== null && remainingCalls <= 0}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-sky-100 hover:bg-sky-200/80 border border-sky-200 text-sky-700 font-bold text-xs transition-all cursor-pointer active:scale-95"
+                  className="!min-h-[42px] !px-4 text-xs flex items-center gap-1.5"
                 >
-                  <SkipForward className="w-4 h-4" />
-                  次へ
-                </button>
+                  <SkipForward className="w-4 h-4 text-[#3f765f]" />
+                  <span>次へ</span>
+                </PillButton>
               </>
             )}
 
-            <button
+            <SoftButton
+              type="button"
               onClick={onToggleMute}
-              className={`p-2.5 rounded-full border transition cursor-pointer ${
-                isMuted
-                  ? "bg-amber-100 border-amber-300 text-amber-700"
-                  : "bg-white/80 hover:bg-white border-slate-200 text-slate-600"
-              }`}
+              className={`!min-h-[42px] !px-3.5 ${isMuted ? "!bg-[#fff2e2] text-[#a6672b]" : ""}`}
               title="マイクミュート"
             >
               {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            </button>
+            </SoftButton>
 
-            <button
+            <PillButton
+              type="button"
+              tone="pink"
               onClick={onEndCall}
-              className="flex items-center gap-1.5 px-5 py-2 rounded-full bg-rose-400 hover:bg-rose-300 text-white font-bold text-sm transition-all shadow-md shadow-rose-200 cursor-pointer active:scale-95"
+              className="!min-h-[42px] !px-5 text-sm flex items-center gap-1.5 text-[#a54f69]"
             >
               <PhoneOff className="w-4 h-4" />
-              {callState === "searching" ? "キャンセル" : "終了"}
-            </button>
+              <span>{callState === "searching" ? "キャンセル" : "終了"}</span>
+            </PillButton>
           </div>
         )}
-      </div>
-    </>
+      </GlassCard>
+    </div>
   );
 }
