@@ -65,10 +65,18 @@ export default function RandomAvatarChatPage() {
   const [soundFxEnabled, setSoundFxEnabled] = useState(true);
   const [checkoutBanner, setCheckoutBanner] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const [nicknameRemaining, setNicknameRemaining] = useState<number>(2);
+  const [nicknameNextAt, setNicknameNextAt] = useState<string | null>(null);
+  const [avatarRemaining, setAvatarRemaining] = useState<number>(2);
+  const [avatarNextAt, setAvatarNextAt] = useState<string | null>(null);
   const [nameEditorOpen, setNameEditorOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [nameError, setNameError] = useState("");
   const [nameSaving, setNameSaving] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isAiReady, setIsAiReady] = useState(false);
   const [callState, setCallState] = useState<CallState>("idle");
@@ -163,6 +171,7 @@ export default function RandomAvatarChatPage() {
       if (!session?.user) {
         setProfile(null);
         setDisplayName("");
+        setAvatarUrl(null);
         setAuthLoading(false);
         return;
       }
@@ -173,6 +182,34 @@ export default function RandomAvatarChatPage() {
           ? metadataName.trim()
           : session.user.email ?? "Weet ユーザー"
       );
+      const metadataAvatar = session.user.user_metadata.avatar_url ?? session.user.user_metadata.picture;
+      setAvatarUrl(typeof metadataAvatar === "string" && metadataAvatar.trim() ? metadataAvatar.trim() : null);
+
+      fetch("/api/profile", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const shared = (await res.json()) as {
+            nickname?: string;
+            avatarUrl?: string | null;
+            nicknameChangesRemaining?: number;
+            nicknameNextAvailableAt?: string | null;
+            avatarChangesRemaining?: number;
+            avatarNextAvailableAt?: string | null;
+          };
+          if (shared.nickname) setDisplayName(shared.nickname);
+          if (shared.avatarUrl !== undefined) setAvatarUrl(shared.avatarUrl);
+          if (typeof shared.nicknameChangesRemaining === "number") {
+            setNicknameRemaining(shared.nicknameChangesRemaining);
+          }
+          setNicknameNextAt(shared.nicknameNextAvailableAt ?? null);
+          if (typeof shared.avatarChangesRemaining === "number") {
+            setAvatarRemaining(shared.avatarChangesRemaining);
+          }
+          setAvatarNextAt(shared.avatarNextAvailableAt ?? null);
+        })
+        .catch(() => {});
 
       const { data, error } = await supabase
         .from("profiles")
@@ -1020,6 +1057,28 @@ export default function RandomAvatarChatPage() {
     await endCall();
     await supabase.auth.signOut();
     setProfile(null);
+    setAvatarUrl(null);
+  };
+
+  const openProfileEditor = () => {
+    setNameDraft(displayName);
+    setAvatarFile(null);
+    if (avatarPreviewUrl) {
+      URL.revokeObjectURL(avatarPreviewUrl);
+      setAvatarPreviewUrl(null);
+    }
+    setNameError("");
+    setNameEditorOpen(true);
+  };
+
+  const handleAvatarSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
+    setAvatarFile(file);
+    setAvatarPreviewUrl(URL.createObjectURL(file));
+    setNameError("");
   };
 
   const saveDisplayName = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -1027,25 +1086,63 @@ export default function RandomAvatarChatPage() {
     const nextName = nameDraft.trim();
     const characterCount = Array.from(nextName).length;
     if (characterCount < 2 || characterCount > 20) {
-      setNameError("表示名は空白を除いて2〜20文字で入力してください。");
+      setNameError("ニックネームは空白を除いて2〜20文字で入力してください。");
       return;
     }
 
     setNameSaving(true);
     setNameError("");
     try {
-      const { data, error: userError } = await supabase.auth.getUser();
-      if (userError) throw userError;
-      if (!data.user) throw new Error("ログイン状態を確認できませんでした。");
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error("ログイン状態を確認できませんでした。");
 
-      const { error } = await supabase.auth.updateUser({
-        data: { ...data.user.user_metadata, full_name: nextName },
+      const formData = new FormData();
+      formData.append("nickname", nextName);
+      if (avatarFile) {
+        formData.append("avatar", avatarFile);
+      }
+
+      const response = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: formData,
       });
-      if (error) throw error;
-      setDisplayName(nextName);
+      const result = (await response.json()) as {
+        nickname?: string;
+        avatarUrl?: string | null;
+        nicknameChangesRemaining?: number;
+        nicknameNextAvailableAt?: string | null;
+        avatarChangesRemaining?: number;
+        avatarNextAvailableAt?: string | null;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(result.error || "プロフィールを保存できませんでした。");
+      }
+
+      await supabase.auth.refreshSession();
+      setDisplayName(result.nickname || nextName);
+      if (result.avatarUrl !== undefined) setAvatarUrl(result.avatarUrl);
+      if (typeof result.nicknameChangesRemaining === "number") {
+        setNicknameRemaining(result.nicknameChangesRemaining);
+      }
+      setNicknameNextAt(result.nicknameNextAvailableAt ?? null);
+      if (typeof result.avatarChangesRemaining === "number") {
+        setAvatarRemaining(result.avatarChangesRemaining);
+      }
+      setAvatarNextAt(result.avatarNextAvailableAt ?? null);
+      setAvatarFile(null);
+      if (avatarPreviewUrl) {
+        URL.revokeObjectURL(avatarPreviewUrl);
+        setAvatarPreviewUrl(null);
+      }
       setNameEditorOpen(false);
     } catch (error: unknown) {
-      setNameError(error instanceof Error ? error.message : "表示名を保存できませんでした。");
+      setNameError(error instanceof Error ? error.message : "プロフィールを保存できませんでした。");
     } finally {
       setNameSaving(false);
     }
@@ -1083,14 +1180,10 @@ export default function RandomAvatarChatPage() {
   const headerMenuItems: HeaderMenuItem[] = [
     {
       key: "display-name",
-      label: "共通アカウントの表示名",
+      label: "共通プロフィール設定",
       icon: "✏️",
-      note: displayName || "表示名を設定",
-      onSelect: () => {
-        setNameDraft(displayName);
-        setNameError("");
-        setNameEditorOpen(true);
-      },
+      note: displayName || "ニックネーム・画像を設定",
+      onSelect: openProfileEditor,
     },
     {
       key: "plan",
@@ -1108,6 +1201,18 @@ export default function RandomAvatarChatPage() {
     },
   ];
 
+  const previewImage = avatarPreviewUrl || avatarUrl;
+  const formatLimitTime = (iso: string | null) =>
+    iso
+      ? new Date(iso).toLocaleString("ja-JP", {
+          timeZone: "Asia/Tokyo",
+          month: "numeric",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "";
+
   return (
     <AmbientBackground variant="app" className="weet-app-shell">
       <div
@@ -1117,6 +1222,7 @@ export default function RandomAvatarChatPage() {
         <AppHeader
           appName="WEET"
           logoUrl="/logo.png"
+          avatarUrl={avatarUrl}
           menuHeading={displayName || "マイメニュー"}
           menuItems={headerMenuItems}
           onSignOut={handleLogout}
@@ -1129,33 +1235,73 @@ export default function RandomAvatarChatPage() {
           highlightReason={proModalReason}
         />
 
-        {/* 共通アカウントの表示名編集モーダル */}
+        {/* 共通アカウントのプロフィール編集モーダル */}
         <Modal
           open={nameEditorOpen}
           onClose={() => {
             if (!nameSaving) setNameEditorOpen(false);
           }}
-          ariaLabel="共通アカウントの表示名"
-          className="!max-w-[420px]"
+          ariaLabel="共通プロフィール設定"
+          className="!max-w-[440px]"
         >
           <p className="eyebrow">SHIMRE アカウント共通</p>
           <h2 className="text-lg font-extrabold mb-1.5" style={{ color: "var(--cloud-ink)" }}>
-            共通アカウントの表示名
+            共通プロフィール設定
           </h2>
           <p className="text-xs leading-relaxed mb-4" style={{ color: "var(--cloud-muted)" }}>
-            ここで変更するとWENOWにも反映されます。2〜20文字で入力してください。
+            ここで設定・変更するとWENOWにも自動で反映されます。ニックネームとプロフィール画像の変更はそれぞれ1週間に2回までです。
           </p>
-          <form onSubmit={saveDisplayName} className="space-y-3">
-            <label className="sr-only" htmlFor="shared-display-name">表示名</label>
-            <input
-              id="shared-display-name"
-              className="cloud-input"
-              value={nameDraft}
-              onChange={(event) => setNameDraft(event.target.value)}
-              autoComplete="nickname"
-              maxLength={40}
-              required
-            />
+          <form onSubmit={saveDisplayName} className="space-y-3.5">
+            <div className="flex items-center gap-3.5">
+              <div className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-white shadow-md bg-gradient-to-br from-[#dff4ff] to-[#fff0e3] flex items-center justify-center shrink-0 text-2xl">
+                {previewImage ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={previewImage} alt="プロフィール画像" className="w-full h-full object-cover" />
+                ) : (
+                  <span aria-hidden="true">🙂</span>
+                )}
+              </div>
+              <div className="flex flex-col gap-1 min-w-0">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="sr-only"
+                  onChange={handleAvatarSelect}
+                />
+                <SoftButton
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={nameSaving || (Boolean(avatarUrl) && avatarRemaining <= 0)}
+                  className="!min-h-[36px] !px-4 text-xs w-fit"
+                >
+                  {avatarUrl ? "画像を変更" : "画像を設定"}
+                </SoftButton>
+                <span className="text-[11px]" style={{ color: "var(--cloud-muted)" }}>
+                  画像変更: 今週あと{avatarRemaining}/2回
+                  {avatarRemaining <= 0 && avatarNextAt ? `（次回 ${formatLimitTime(avatarNextAt)}〜）` : ""}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold mb-1" htmlFor="shared-display-name" style={{ color: "var(--cloud-ink)" }}>
+                ニックネーム（2〜20文字）
+              </label>
+              <input
+                id="shared-display-name"
+                className="cloud-input"
+                value={nameDraft}
+                onChange={(event) => setNameDraft(event.target.value)}
+                autoComplete="nickname"
+                maxLength={40}
+                required
+              />
+              <p className="text-[11px] mt-1" style={{ color: "var(--cloud-muted)" }}>
+                ニックネーム変更: 今週あと{nicknameRemaining}/2回
+                {nicknameRemaining <= 0 && nicknameNextAt ? `（次回 ${formatLimitTime(nicknameNextAt)}〜）` : ""}
+              </p>
+            </div>
             {nameError && (
               <p className="message message-error" role="alert">
                 {nameError}
@@ -1224,15 +1370,16 @@ export default function RandomAvatarChatPage() {
           <PillButton
             type="button"
             tone="lilac"
-            onClick={() => {
-              setNameDraft(displayName);
-              setNameError("");
-              setNameEditorOpen(true);
-            }}
-            className="!min-h-[32px] !px-3 text-xs flex items-center gap-1.5 max-w-[190px]"
-            title="共通アカウントの表示名を変更"
+            onClick={openProfileEditor}
+            className="!min-h-[32px] !px-3 text-xs flex items-center gap-1.5 max-w-[200px]"
+            title="共通プロフィール（ニックネーム・画像）を変更"
           >
-            <UserRound className="h-3.5 w-3.5 shrink-0 text-[#6b5692]" />
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt="" className="h-4 w-4 rounded-full object-cover shrink-0" />
+            ) : (
+              <UserRound className="h-3.5 w-3.5 shrink-0 text-[#6b5692]" />
+            )}
             <span className="truncate">{displayName}</span>
             <Pencil className="h-3 w-3 shrink-0 text-[#8d78ad]" />
           </PillButton>
