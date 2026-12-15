@@ -19,6 +19,9 @@ import {
   Volume2,
   VolumeX,
   Radio,
+  Pencil,
+  UserRound,
+  X,
 } from "lucide-react";
 import {
   ALL_USED_INDICES,
@@ -57,6 +60,11 @@ export default function RandomAvatarChatPage() {
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [soundFxEnabled, setSoundFxEnabled] = useState(true);
   const [checkoutBanner, setCheckoutBanner] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState("");
+  const [nameEditorOpen, setNameEditorOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [nameError, setNameError] = useState("");
+  const [nameSaving, setNameSaving] = useState(false);
 
   const [isAiReady, setIsAiReady] = useState(false);
   const [callState, setCallState] = useState<CallState>("idle");
@@ -150,9 +158,17 @@ export default function RandomAvatarChatPage() {
 
       if (!session?.user) {
         setProfile(null);
+        setDisplayName("");
         setAuthLoading(false);
         return;
       }
+
+      const metadataName = session.user.user_metadata.full_name;
+      setDisplayName(
+        typeof metadataName === "string" && metadataName.trim()
+          ? metadataName.trim()
+          : session.user.email ?? "Weet ユーザー"
+      );
 
       const { data, error } = await supabase
         .from("profiles")
@@ -1003,6 +1019,35 @@ export default function RandomAvatarChatPage() {
     setProfile(null);
   };
 
+  const saveDisplayName = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nextName = nameDraft.trim();
+    const characterCount = Array.from(nextName).length;
+    if (characterCount < 2 || characterCount > 20) {
+      setNameError("表示名は空白を除いて2〜20文字で入力してください。");
+      return;
+    }
+
+    setNameSaving(true);
+    setNameError("");
+    try {
+      const { data, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!data.user) throw new Error("ログイン状態を確認できませんでした。");
+
+      const { error } = await supabase.auth.updateUser({
+        data: { ...data.user.user_metadata, full_name: nextName },
+      });
+      if (error) throw error;
+      setDisplayName(nextName);
+      setNameEditorOpen(false);
+    } catch (error: unknown) {
+      setNameError(error instanceof Error ? error.message : "表示名を保存できませんでした。");
+    } finally {
+      setNameSaving(false);
+    }
+  };
+
   const toggleMute = () => {
     if (localStreamRef.current) {
       localStreamRef.current.getAudioTracks().forEach((t) => {
@@ -1030,7 +1075,7 @@ export default function RandomAvatarChatPage() {
   return (
     <main
       onClickCapture={handleGlobalButtonSound}
-      className="min-h-screen bg-gradient-to-br from-rose-50 via-sky-50 to-violet-100 text-slate-700 flex flex-col items-center justify-center p-4 relative overflow-hidden"
+      className="weet-shell min-h-screen text-slate-700 flex flex-col items-center justify-center p-4 relative overflow-hidden"
     >
       <div className="absolute top-[-12%] left-[-8%] w-[28rem] h-[28rem] bg-pink-200/50 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute top-[25%] right-[-10%] w-[26rem] h-[26rem] bg-sky-200/50 rounded-full blur-3xl pointer-events-none" />
@@ -1042,6 +1087,56 @@ export default function RandomAvatarChatPage() {
         profile={profile}
         highlightReason={proModalReason}
       />
+
+      {nameEditorOpen && (
+        <div className="name-editor-backdrop">
+          <section
+            className="name-editor-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="name-editor-title"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <h2 id="name-editor-title">共通アカウントの表示名</h2>
+              <button
+                type="button"
+                onClick={() => setNameEditorOpen(false)}
+                className="rounded-full p-2 text-slate-500 hover:bg-white"
+                aria-label="閉じる"
+                disabled={nameSaving}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p>ここで変更するとWENOWにも反映されます。2〜20文字で入力してください。</p>
+            <form onSubmit={saveDisplayName}>
+              <label className="sr-only" htmlFor="shared-display-name">表示名</label>
+              <input
+                id="shared-display-name"
+                className="name-editor-input"
+                value={nameDraft}
+                onChange={(event) => setNameDraft(event.target.value)}
+                autoComplete="nickname"
+                maxLength={40}
+                required
+              />
+              {nameError && <p className="name-editor-error" role="alert">{nameError}</p>}
+              <div className="name-editor-actions">
+                <button
+                  type="button"
+                  onClick={() => setNameEditorOpen(false)}
+                  disabled={nameSaving}
+                >
+                  キャンセル
+                </button>
+                <button className="name-editor-save" type="submit" disabled={nameSaving}>
+                  {nameSaving ? "保存中..." : "保存"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
 
       {/* 通報・ブロックモーダル */}
       <ReportModal
@@ -1092,6 +1187,20 @@ export default function RandomAvatarChatPage() {
 
       {/* 上部ステータスバー（高精細フロストガラス） */}
       <div className="mb-3.5 flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-[2rem] bg-white/45 border border-white/80 ring-1 ring-inset ring-white/70 backdrop-blur-2xl shadow-[0_8px_32px_rgba(148,163,184,0.12)] z-10">
+        <button
+          type="button"
+          onClick={() => {
+            setNameDraft(displayName);
+            setNameError("");
+            setNameEditorOpen(true);
+          }}
+          className="profile-name-trigger flex items-center gap-1.5 rounded-full border bg-white/85 px-3.5 py-1.5 text-xs font-extrabold text-violet-700 transition hover:bg-white"
+          title="共通アカウントの表示名を変更"
+        >
+          <UserRound className="h-3.5 w-3.5 shrink-0" />
+          <span>{displayName}</span>
+          <Pencil className="h-3 w-3 shrink-0 text-violet-400" />
+        </button>
         <button
           onClick={() => openProModal()}
           className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border ring-1 ring-inset ring-white/70 shadow-xs text-xs font-extrabold transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95 ${
