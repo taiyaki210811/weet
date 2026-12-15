@@ -242,6 +242,52 @@ export default function RandomAvatarChatPage() {
   };
 
   useEffect(() => {
+    let active = true;
+    async function refreshSharedProfile() {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.user || !active) return;
+        const response = await fetch("/api/profile", {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (!response.ok || !active) return;
+        const shared = (await response.json()) as {
+          nickname?: string;
+          avatarUrl?: string | null;
+          nicknameChangesRemaining?: number;
+          nicknameNextAvailableAt?: string | null;
+          avatarChangesRemaining?: number;
+          avatarNextAvailableAt?: string | null;
+        };
+        if (shared.nickname) setDisplayName(shared.nickname);
+        if (shared.avatarUrl !== undefined) setAvatarUrl(shared.avatarUrl);
+        if (typeof shared.nicknameChangesRemaining === "number") {
+          setNicknameRemaining(shared.nicknameChangesRemaining);
+        }
+        setNicknameNextAt(shared.nicknameNextAvailableAt ?? null);
+        if (typeof shared.avatarChangesRemaining === "number") {
+          setAvatarRemaining(shared.avatarChangesRemaining);
+        }
+        setAvatarNextAt(shared.avatarNextAvailableAt ?? null);
+      } catch {
+        // A temporary connection issue should not interrupt the app.
+      }
+    }
+
+    void refreshSharedProfile();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshSharedProfile();
+    }, 2000);
+    window.addEventListener("focus", refreshSharedProfile);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshSharedProfile);
+    };
+  }, []);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const checkoutStatus = params.get("checkout");
     let checkoutBannerTimer: ReturnType<typeof setTimeout> | null = null;
