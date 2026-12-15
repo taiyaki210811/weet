@@ -109,3 +109,12 @@ body {
   justify-content: center;
   transition: box-shadow 260ms ease, border-color 260ms ease;
 }
+
+/* ヘッダーワードマークのパステルグラデーション */
+.header-wordmark {
+  background: linear-gradient(100deg, #f0aaca, #9fd9ca, #a9b9f1);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}

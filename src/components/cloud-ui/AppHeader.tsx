@@ -16,6 +16,7 @@ export type HeaderMenuItem = {
 
 type Props = {
   appName: string;
+  logoUrl?: string;
   avatarUrl?: string | null;
   unreadCount?: number;
   menuHeading?: string;
@@ -26,6 +27,7 @@ type Props = {
 
 export function AppHeader({
   appName,
+  logoUrl,
   avatarUrl = null,
   unreadCount = 0,
   menuHeading = "マイメニュー",
@@ -47,13 +49,22 @@ export function AppHeader({
           onBrandClick?.();
         }}
       >
-        <CloudMascot size="sm" />
+        {logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={logoUrl}
+            alt={`${appName} ロゴ`}
+            className="w-11 h-11 rounded-2xl object-cover shadow-[0_6px_20px_rgba(139,92,246,0.18)] ring-2 ring-white/90"
+          />
+        ) : (
+          <CloudMascot size="sm" />
+        )}
       </button>
 
       <button
         type="button"
         className="header-wordmark"
-        style={{ border: 0, background: "transparent", cursor: "pointer", padding: 0 }}
+        style={{ border: 0, cursor: "pointer", padding: 0 }}
         onClick={() => {
           uiSounds.playPop();
           onBrandClick?.();

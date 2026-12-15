@@ -1116,6 +1116,7 @@ export default function RandomAvatarChatPage() {
       >
         <AppHeader
           appName="WEET"
+          logoUrl="/logo.png"
           menuHeading={displayName || "マイメニュー"}
           menuItems={headerMenuItems}
           onSignOut={handleLogout}
