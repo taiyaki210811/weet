@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { uiSounds } from "@/lib/uiSounds";
+import { uiSounds } from "../../lib/uiSounds";
 
 type Props = {
   primaryLabel: string;
@@ -61,8 +61,10 @@ export function FloatingDock({
             onPrimaryClick();
           }}
         >
-          <span aria-hidden="true">{primaryIcon}</span>
-          {primaryLabel}
+          <span className="cloud-btn-inner">
+            <span aria-hidden="true">{primaryIcon}</span>
+            {primaryLabel}
+          </span>
         </button>
         <button
           type="button"
@@ -76,8 +78,10 @@ export function FloatingDock({
             setSearchOpen((open) => !open);
           }}
         >
-          <span aria-hidden="true">⌕</span>
-          {searchOpen ? "検索中" : searchLabel}
+          <span className="cloud-btn-inner">
+            <span aria-hidden="true">⌕</span>
+            {searchOpen ? "検索中" : searchLabel}
+          </span>
         </button>
       </nav>
     </div>

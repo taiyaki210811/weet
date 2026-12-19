@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { uiSounds } from "@/lib/uiSounds";
+import { uiSounds } from "../../lib/uiSounds";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   children: ReactNode;

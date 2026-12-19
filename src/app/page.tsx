@@ -39,10 +39,10 @@ import { ReportModal } from "@/components/ReportModal";
 import {
   AmbientBackground,
   AppHeader,
-  CloudMascot,
   GlassCard,
   Modal,
   PillButton,
+  RemoMascot,
   SoftButton,
 } from "@/components/cloud-ui";
 import type { HeaderMenuItem } from "@/components/cloud-ui/AppHeader";
@@ -1207,7 +1207,7 @@ export default function RandomAvatarChatPage() {
     return (
       <AmbientBackground variant="auth">
         <div className="relative z-10 flex flex-col items-center gap-4">
-          <CloudMascot face="•ᴗ•" className="animate-pulse" />
+          <RemoMascot width={132} emotion="happy" className="animate-pulse" />
           <p className="text-xs font-extrabold tracking-wide" style={{ color: "var(--cloud-muted)" }}>
             読み込み中...
           </p>
@@ -1584,7 +1584,7 @@ export default function RandomAvatarChatPage() {
                 {callState === "searching" ? (
                   <div className="flex flex-col items-center">
                     <div className="mb-3 animate-bounce">
-                      <CloudMascot face="•o•" />
+                      <RemoMascot width={136} emotion="excited" />
                     </div>
                     <p className="text-sm font-extrabold" style={{ color: "var(--cloud-ink)" }}>
                       {privateSpaceCode
@@ -1600,7 +1600,7 @@ export default function RandomAvatarChatPage() {
                 ) : (
                   <div className="flex flex-col items-center">
                     <div className="mb-2.5 opacity-90">
-                      <CloudMascot size="sm" face="•ᴗ•" />
+                      <RemoMascot width={96} emotion="neutral" />
                     </div>
                     <p className="text-xs font-bold" style={{ color: "var(--cloud-muted)" }}>
                       まだつながっていません

@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { uiSounds } from "@/lib/uiSounds";
+import { uiSounds } from "../../lib/uiSounds";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   children: ReactNode;
@@ -31,7 +31,7 @@ export function SoftButton({
       }}
       {...props}
     >
-      {children}
+      {variant === "text" ? children : <span className="cloud-btn-inner">{children}</span>}
     </button>
   );
 }

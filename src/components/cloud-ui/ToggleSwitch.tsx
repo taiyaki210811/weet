@@ -1,5 +1,5 @@
 import type { InputHTMLAttributes } from "react";
-import { uiSounds } from "@/lib/uiSounds";
+import { uiSounds } from "../../lib/uiSounds";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
   label?: string;

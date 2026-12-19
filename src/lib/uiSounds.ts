@@ -1,96 +1,83 @@
 class UISoundEngine {
-  private ctx: AudioContext | null = null;
+  private context: AudioContext | null = null;
   public enabled = true;
 
   private getContext(): AudioContext | null {
     if (!this.enabled || typeof window === "undefined") return null;
-    if (!this.ctx) {
-      const AudioCtx =
+
+    if (!this.context) {
+      const AudioContextConstructor =
         window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioContextConstructor) this.context = new AudioContextConstructor();
     }
-    if (this.ctx && this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
+
+    if (this.context?.state === "suspended") {
+      void this.context.resume().catch(() => undefined);
     }
-    return this.ctx;
+    return this.context;
   }
 
-  // 通常のボタンタップ音（軽快な「ぽっ♪」）
   public playPop(pitchOffset = 0) {
-    const ctx = this.getContext();
-    if (!ctx) return;
+    const context = this.getContext();
+    if (!context) return;
 
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const now = context.currentTime;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const baseFrequency = 520 + pitchOffset;
 
-    osc.type = "sine";
-    const baseFreq = 520 + pitchOffset;
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.55, now + 0.065);
-
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(baseFrequency, now);
+    oscillator.frequency.exponentialRampToValueAtTime(baseFrequency * 1.55, now + 0.065);
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(0.14, now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(now);
-    osc.stop(now + 0.09);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(now);
+    oscillator.stop(now + 0.09);
   }
 
-  // マッチング成立・再会合意のキラキラ音（「キララン♪」）
   public playChime() {
-    const ctx = this.getContext();
-    if (!ctx) return;
+    const context = this.getContext();
+    if (!context) return;
 
-    const notes = [659.25, 880, 1174.66]; // E5 -> A5 -> D6
-    notes.forEach((freq, i) => {
-      const now = ctx.currentTime + i * 0.065;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+    [659.25, 880, 1174.66].forEach((frequency, index) => {
+      const now = context.currentTime + index * 0.065;
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
 
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(freq, now);
-
+      oscillator.type = "triangle";
+      oscillator.frequency.setValueAtTime(frequency, now);
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.13, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(now);
-      osc.stop(now + 0.3);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(now);
+      oscillator.stop(now + 0.3);
     });
   }
 
-  // 通話終了・キャンセル音（やさしいダウン音）
   public playSoftClose() {
-    const ctx = this.getContext();
-    if (!ctx) return;
+    const context = this.getContext();
+    if (!context) return;
 
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const now = context.currentTime;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
 
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(440, now);
-    osc.frequency.exponentialRampToValueAtTime(260, now + 0.12);
-
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(440, now);
+    oscillator.frequency.exponentialRampToValueAtTime(260, now + 0.12);
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(0.11, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(now);
-    osc.stop(now + 0.15);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(now);
+    oscillator.stop(now + 0.15);
   }
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { RemoMascot } from "@/components/cloud-ui";
 import { supabase } from "@/lib/supabase";
 import { uiSounds } from "@/lib/uiSounds";
 
@@ -91,7 +92,9 @@ export function AuthGate({ onSuccess }: Props) {
       <div className="ambient ambient-pink" />
       <div className="ambient ambient-blue" />
       <section className="glass-panel auth-card">
-        <div className="brand-mark" aria-hidden="true">☁️</div>
+        <div className="brand-remo" aria-hidden="true">
+          <RemoMascot width={112} emotion="neutral" />
+        </div>
         <p className="eyebrow">SHIMRE アカウント共通</p>
         <h1 className="wordmark">WEET</h1>
         <p className="auth-description">相手にはメアドもカメラ映像も一切公開されません</p>

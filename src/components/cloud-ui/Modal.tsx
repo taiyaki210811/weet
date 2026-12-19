@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { uiSounds } from "@/lib/uiSounds";
+import { uiSounds } from "../../lib/uiSounds";
 
 type Props = {
   open: boolean;

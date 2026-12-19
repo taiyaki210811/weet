@@ -43,6 +43,14 @@ body {
   z-index: 1;
 }
 
+/* ログイン画面 REMO マスコット配置 */
+.brand-remo {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 0 auto 12px;
+}
+
 /* クレイモーフィズム風チップ */
 .cloud-chip {
   display: inline-flex;
@@ -57,6 +65,16 @@ body {
   color: var(--cloud-ink);
   font-size: 12px;
   font-weight: 700;
+}
+
+span.cloud-chip,
+div.cloud-chip {
+  cursor: default;
+}
+
+span.cloud-chip:hover,
+div.cloud-chip:hover {
+  transform: none;
 }
 
 .cloud-chip-mint {
@@ -86,10 +104,12 @@ body {
 
 /* ピルボタン選択状態 */
 .pill-button.is-active {
+  --btn-ring-bg: linear-gradient(125deg, rgba(202, 188, 238, 0.54), rgba(182, 232, 214, 0.44));
+  --btn-ring-shadow: rgba(102, 86, 142, 0.36);
   border-color: rgba(255, 255, 255, 0.98);
   box-shadow:
-    inset 3px 3px 7px rgba(143, 132, 164, 0.14),
-    inset -3px -3px 7px rgba(255, 255, 255, 0.9),
+    inset 3px 3px 7px rgba(143, 132, 164, 0.16),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.92),
     0 2px 8px rgba(143, 132, 164, 0.12);
 }
 
