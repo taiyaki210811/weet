@@ -13,7 +13,7 @@ export const POST = withWeetUser(async (request, user, admin) => {
       (privateCode != null && reunionToken != null)
     )) throw new ApiError(400, "招待リンクが正しくありません。");
 
-    await limitRequests("match", user.id, 75, 60);
+    await limitRequests(admin, "match", user.id, 75, 60);
     const { data: result, error } = await admin.rpc("weet_match", {
       actor_id: user.id,
       action,
@@ -39,7 +39,7 @@ export const POST = withWeetUser(async (request, user, admin) => {
     throw new ApiError(400, "操作が正しくありません。");
   }
 
-  await limitRequests("room", user.id, 150, 60);
+  await limitRequests(admin, "room", user.id, 150, 60);
   const { data: result, error } = await admin.rpc("weet_room_action", {
     actor_id: user.id,
     room_id: roomId,

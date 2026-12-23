@@ -8,7 +8,7 @@ export const POST = withWeetUser(async (request, user, admin) => {
 
   if (action === "verify") {
     if (typeof token !== "string" || !REUNION_INVITE.test(token)) return NextResponse.json({ valid: false });
-    await limitRequests("verify", user.id, 20, 60);
+    await limitRequests(admin, "verify", user.id, 20, 60);
     const { data, error } = await admin.from("weet_invites")
       .select("token")
       .eq("token", token)
@@ -20,7 +20,7 @@ export const POST = withWeetUser(async (request, user, admin) => {
   }
 
   if (action !== "private") throw new ApiError(400, "操作が正しくありません。");
-  await limitRequests("private", user.id, 8, 3600);
+  await limitRequests(admin, "private", user.id, 8, 3600);
   const { data: profile, error: profileError } = await admin
     .from("profiles").select("is_pro,is_banned").eq("id", user.id).maybeSingle();
   if (profileError) throw profileError;

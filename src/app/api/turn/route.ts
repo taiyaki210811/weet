@@ -11,7 +11,7 @@ export const POST = withWeetUser(async (request, user, admin) => {
   });
   if (error) throw error;
   if (data.status !== "open") throw new ApiError(403, "通話への参加を確認できません。");
-  await limitRequests("turn", user.id, 12, 300);
+  await limitRequests(admin, "turn", user.id, 12, 300);
 
   const tokenId = process.env.CLOUDFLARE_TURN_TOKEN_ID;
   const apiToken = process.env.CLOUDFLARE_TURN_API_TOKEN;

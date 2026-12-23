@@ -37,8 +37,8 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 ## Weet の本番更新
 
-1. SHIMRE 共通 Supabase で `supabase/migrations/001_weet_security.sql` を適用し、Weet の更新版を同じ作業時間帯にデプロイします。既存の `profiles`、`signal_rooms`、`signal_messages`、`reports` テーブルが必要です。共通プロフィールの所有者による読み取りは継続されます。
-2. 本番環境には Supabase と Upstash Redis の接続情報、Cloudflare TURN のトークンが必要です。秘密鍵はサーバー環境変数だけに設定します。
+1. SHIMRE 共通 Supabase で `supabase/migrations/` の SQL を番号順に適用し、Weet の更新版を同じ作業時間帯にデプロイします。既存の `profiles`、`signal_rooms`、`signal_messages`、`reports` テーブルが必要です。共通プロフィールの所有者による読み取りは継続されます。
+2. 本番環境には Supabase の接続情報と Cloudflare TURN のトークンが必要です。秘密鍵はサーバー環境変数だけに設定します。
 3. 実課金を有効にする環境にはライブモードの Stripe キー、価格 ID、署名用シークレットを設定します。Webhook は `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`customer.subscription.updated`、`customer.subscription.deleted` を購読します。テストイベントで SHIMRE の PRO は変更されません。決済後の戻り先を既定の `https://weet-mu.vercel.app` から変更するときは `WEET_APP_ORIGIN` を設定します。
 
 更新前に作成したプライベートスペースと再会リンクは、新しい招待リンクを発行し直してください。通話上限はマッチ成立時に計上します。

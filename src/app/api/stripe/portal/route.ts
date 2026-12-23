@@ -4,7 +4,7 @@ import { bindBillingCustomer, findLegacyCustomer, getBillingLink, getBillingOrig
 
 export const POST = withWeetUser(async (_request, user, admin) => {
   getVerifiedEmail(user);
-  await limitRequests("portal", user.id, 8, 300);
+  await limitRequests(admin, "portal", user.id, 8, 300);
   const stripe = getLiveStripe();
   let customer = await getBillingLink(admin, user.id);
   if (!customer) {

@@ -1,5 +1,4 @@
 import { createClient, type User } from "@supabase/supabase-js";
-import { Redis } from "@upstash/redis";
 import { NextResponse } from "next/server";
 import { readJsonObject, RequestBodyTooLarge } from "@/lib/requestBody";
 
@@ -55,12 +54,10 @@ export async function readWeetJson(request: Request, bytes = 4096) {
   }
 }
 
-export async function limitRequests(bucket: string, userId: string, count: number, period: number) {
-  const redis = Redis.fromEnv();
-  const limit = await redis.eval<[number], number>(
-    "local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; return n",
-    [`weet:${bucket}:${userId}`],
-    [period]
-  );
-  if (limit > count) throw new ApiError(429, "リクエストが多すぎます。少し待ってからお試しください。");
+export async function limitRequests(admin: WeetAdmin, bucket: string, userId: string, count: number, period: number) {
+  const { data: allowed, error } = await admin.rpc("weet_allow_request", {
+    actor_id: userId, throttle_bucket: bucket, max_requests: count, window_seconds: period,
+  });
+  if (error) throw error;
+  if (allowed !== true) throw new ApiError(429, "リクエストが多すぎます。少し待ってからお試しください。");
 }

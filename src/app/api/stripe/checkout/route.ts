@@ -7,7 +7,7 @@ import {
 
 export const POST = withWeetUser(async (_request, user, admin) => {
   const email = getVerifiedEmail(user);
-  await limitRequests("checkout", user.id, 6, 300);
+  await limitRequests(admin, "checkout", user.id, 6, 300);
   const stripe = getLiveStripe();
   const price = getPriceId();
   let customer = await getBillingLink(admin, user.id);
