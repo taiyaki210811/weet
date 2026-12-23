@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { RemoMascot } from "@/components/cloud-ui";
 import { supabase } from "@/lib/supabase";
 import { uiSounds } from "@/lib/uiSounds";
+import { preflightModeration } from "@/lib/moderationClient";
 
 type Props = {
   onSuccess: () => void;
@@ -39,6 +40,7 @@ export function AuthGate({ onSuccess }: Props) {
     setGoogleLoading(true);
 
     try {
+      await preflightModeration("oauth");
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo: `${window.location.origin}/` },
@@ -64,6 +66,7 @@ export function AuthGate({ onSuccess }: Props) {
 
     setLoading(true);
     try {
+      await preflightModeration(isSignUp ? "signup" : "login");
       if (isSignUp) {
         const { data, error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
@@ -98,6 +101,8 @@ export function AuthGate({ onSuccess }: Props) {
         <p className="eyebrow">SHIMRE アカウント共通</p>
         <h1 className="wordmark">WEET</h1>
         <p className="auth-description">相手にはメアドもカメラ映像も一切公開されません</p>
+
+        <p className="setup-hint">不正利用対策のため、ブラウザー識別子を使用します。</p>
 
         <button
           type="button"

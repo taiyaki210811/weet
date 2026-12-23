@@ -1,5 +1,6 @@
 import { createClient, type User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { requireModeration } from "@/lib/moderationServer";
 import { readJsonObject, RequestBodyTooLarge } from "@/lib/requestBody";
 
 export class ApiError extends Error {
@@ -33,6 +34,8 @@ export function withWeetUser(
       const admin = createSupabaseAdmin();
       const { data, error } = await admin.auth.getUser(token);
       if (error || !data.user) throw new ApiError(401, "ログイン状態を確認できませんでした。");
+      const blocked = await requireModeration(request, token, data.user.id);
+      if (blocked) return blocked;
       return await action(request, data.user, admin);
     } catch (error) {
       if (error instanceof ApiError) return NextResponse.json({ error: error.message }, { status: error.status });

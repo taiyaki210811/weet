@@ -33,6 +33,8 @@ import { RealtimeVoiceChanger, VoicePreset } from "@/lib/voiceChanger";
 import { uiSounds } from "@/lib/uiSounds";
 import { AvatarControls } from "@/components/AvatarControls";
 import { AuthGate } from "@/components/AuthGate";
+import { ModerationBlocked } from "@/components/ModerationBlocked";
+import { admitModerationSession, BAN_EVENT, moderatedFetch, ModerationDeniedError, type BanNotice } from "@/lib/moderationClient";
 import { ProUpgradeModal } from "@/components/ProUpgradeModal";
 import { ProFeaturesBar, SyncedTopic } from "@/components/ProFeaturesBar";
 import { MatchingModeBar } from "@/components/MatchingModeBar";
@@ -60,6 +62,8 @@ function formatDuration(seconds: number): string {
 
 export default function RandomAvatarChatPage() {
   const [authLoading, setAuthLoading] = useState(true);
+  const [banNotice, setBanNotice] = useState<BanNotice | null>(null);
+  const [moderationError, setModerationError] = useState("");
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [proModalOpen, setProModalOpen] = useState(false);
   const [proModalReason, setProModalReason] = useState<string | null>(null);
@@ -162,6 +166,7 @@ export default function RandomAvatarChatPage() {
 
   const loadUserProfile = async () => {
     setAuthLoading(true);
+    setModerationError("");
     try {
       const {
         data: { session },
@@ -175,6 +180,15 @@ export default function RandomAvatarChatPage() {
         return;
       }
 
+      try {
+        await admitModerationSession(session.access_token);
+      } catch (error) {
+        if (!(error instanceof ModerationDeniedError) || error.code !== "account_banned") {
+          setModerationError(error instanceof Error ? error.message : "利用状態を確認できませんでした。");
+        }
+        return;
+      }
+
       const metadataName = session.user.user_metadata.full_name;
       setDisplayName(
         typeof metadataName === "string" && metadataName.trim()
@@ -184,7 +198,7 @@ export default function RandomAvatarChatPage() {
       const metadataAvatar = session.user.user_metadata.avatar_url ?? session.user.user_metadata.picture;
       setAvatarUrl(typeof metadataAvatar === "string" && metadataAvatar.trim() ? metadataAvatar.trim() : null);
 
-      fetch("/api/profile", {
+      moderatedFetch("/api/profile", {
         headers: { Authorization: `Bearer ${session.access_token}` },
       })
         .then(async (res) => {
@@ -233,7 +247,7 @@ export default function RandomAvatarChatPage() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.user || !active) return;
-        const response = await fetch("/api/profile", {
+        const response = await moderatedFetch("/api/profile", {
           cache: "no-store",
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
@@ -1006,6 +1020,21 @@ export default function RandomAvatarChatPage() {
     }
   };
 
+  const cleanupBannedCall = useRef<() => void>(() => {});
+  useEffect(() => { cleanupBannedCall.current = () => cleanupCall(true); });
+  useEffect(() => {
+    function onBan(event: Event) {
+      searchRunRef.current += 1;
+      roomIdRef.current = null;
+      cleanupBannedCall.current();
+      setProfile(null);
+      setCallState("idle");
+      setBanNotice((event as CustomEvent<BanNotice>).detail);
+    }
+    window.addEventListener(BAN_EVENT, onBan);
+    return () => window.removeEventListener(BAN_EVENT, onBan);
+  }, []);
+
   const endCall = async () => {
     uiSounds.playSoftClose();
     isSkippingRef.current = false;
@@ -1128,7 +1157,7 @@ export default function RandomAvatarChatPage() {
         formData.append("avatar", avatarFile);
       }
 
-      const response = await fetch("/api/profile", {
+      const response = await moderatedFetch("/api/profile", {
         method: "PATCH",
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -1180,6 +1209,24 @@ export default function RandomAvatarChatPage() {
       setIsMuted(!isMuted);
     }
   };
+
+  if (banNotice) {
+    return <ModerationBlocked notice={banNotice} onSignOut={() => void supabase.auth.signOut()} />;
+  }
+
+  if (moderationError) {
+    return (
+      <main className="auth-shell">
+        <section className="glass-panel auth-card">
+          <p role="alert">{moderationError}</p>
+          <button type="button" className="soft-button" onClick={() => void loadUserProfile()}>再試行</button>
+          <button type="button" className="soft-button" onClick={() => {
+            void supabase.auth.signOut().then(() => loadUserProfile());
+          }}>ログアウト</button>
+        </section>
+      </main>
+    );
+  }
 
   if (authLoading) {
     return (

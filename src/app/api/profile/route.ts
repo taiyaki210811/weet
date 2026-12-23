@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
+import { requireModeration } from "@/lib/moderationServer";
 import { readBody, readJsonObject, RequestBodyTooLarge } from "@/lib/requestBody";
 import { hasImageSignature } from "@/lib/validateMedia";
 import { createSupabaseAdmin, readBearerToken } from "@/lib/weetServer";
@@ -109,6 +110,8 @@ export async function GET(request: Request) {
     if (authError || !authData.user) {
       return NextResponse.json({ error: "ログイン状態を確認できませんでした。" }, { status: 401 });
     }
+    const blocked = await requireModeration(request, token, authData.user.id);
+    if (blocked) return blocked;
 
     const { data: adminUser, error: adminError } = await supabaseAdmin.auth.admin.getUserById(
       authData.user.id
@@ -147,6 +150,8 @@ export async function PATCH(request: Request) {
     if (authError || !authData.user) {
       return NextResponse.json({ error: "ログイン状態を確認できませんでした。" }, { status: 401 });
     }
+    const blocked = await requireModeration(request, token, authData.user.id);
+    if (blocked) return blocked;
 
     const { data: adminUser, error: adminError } = await supabaseAdmin.auth.admin.getUserById(
       authData.user.id
