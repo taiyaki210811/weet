@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { readBody, readJsonObject, RequestBodyTooLarge } from "@/lib/requestBody";
+import { hasImageSignature } from "@/lib/validateMedia";
+import { createSupabaseAdmin, readBearerToken } from "@/lib/weetServer";
 
 const AVATAR_BUCKET = "shimre-avatars";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -17,23 +20,6 @@ type ProfileLimits = {
   nickname_changes?: unknown;
   avatar_changes?: unknown;
 };
-
-function createSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceRoleKey) {
-    throw new Error("Supabase のサーバー環境変数が設定されていません。");
-  }
-  return createClient(url, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-}
-
-function readBearerToken(request: Request) {
-  const authorization = request.headers.get("authorization");
-  const match = authorization?.match(/^Bearer\s+(.+)$/i);
-  return match?.[1] ?? null;
-}
 
 function pruneRecentTimestamps(raw: unknown, nowMs: number): string[] {
   if (!Array.isArray(raw)) return [];
@@ -143,7 +129,7 @@ export async function GET(request: Request) {
   } catch (error: unknown) {
     console.error("WEET GET /api/profile failed:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "プロフィールを取得できませんでした。" },
+      { error: "プロフィールを取得できませんでした。" },
       { status: 500 }
     );
   }
@@ -171,7 +157,8 @@ export async function PATCH(request: Request) {
 
     const user = adminUser.user;
     const userMetadata = { ...(user.user_metadata ?? {}) };
-    const appMetadata = { ...(user.app_metadata ?? {}) };
+    const appMetadata = user.app_metadata ?? {};
+    const userMetadataChanges: Record<string, string> = {};
     const limits = { ...((appMetadata.shimre_profile_limits ?? {}) as ProfileLimits) };
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
@@ -183,27 +170,32 @@ export async function PATCH(request: Request) {
     let avatarFile: File | null = null;
 
     const contentType = request.headers.get("content-type") ?? "";
-    if (contentType.includes("multipart/form-data")) {
-      const formData = await request.formData();
-      const rawNickname = formData.get("nickname");
-      if (typeof rawNickname === "string") {
-        nextNicknameInput = rawNickname;
+    try {
+      if (contentType.toLowerCase().startsWith("multipart/form-data;")) {
+        const bytes = await readBody(request, MAX_AVATAR_BYTES + 16_000);
+        const formData = await new Response(bytes, {
+          headers: { "Content-Type": contentType },
+        }).formData();
+        const rawNickname = formData.get("nickname");
+        if (typeof rawNickname === "string") nextNicknameInput = rawNickname;
+        const rawFile = formData.get("avatar");
+        if (rawFile instanceof File && rawFile.size > 0) avatarFile = rawFile;
+      } else {
+        const body = await readJsonObject(request, 16_000);
+        if (typeof body.nickname === "string") nextNicknameInput = body.nickname;
       }
-      const rawFile = formData.get("avatar");
-      if (rawFile instanceof File && rawFile.size > 0) {
-        avatarFile = rawFile;
+    } catch (error) {
+      if (error instanceof RequestBodyTooLarge) {
+        return NextResponse.json({ error: "プロフィール変更データが大きすぎます。" }, { status: 413 });
       }
-    } else {
-      const body = (await request.json().catch(() => ({}))) as { nickname?: unknown };
-      if (typeof body.nickname === "string") {
-        nextNicknameInput = body.nickname;
-      }
+      return NextResponse.json({ error: "変更内容を読み取れませんでした。" }, { status: 400 });
     }
 
     if (nextNicknameInput === null && !avatarFile) {
       return NextResponse.json({ error: "変更する内容を指定してください。" }, { status: 400 });
     }
 
+    // 1. ニックネームの検証と回数制限
     if (nextNicknameInput !== null) {
       const trimmed = nextNicknameInput.trim();
       const charCount = Array.from(trimmed).length;
@@ -218,6 +210,7 @@ export async function PATCH(request: Request) {
         typeof userMetadata.full_name === "string" ? userMetadata.full_name.trim() : "";
 
       if (trimmed !== currentNickname) {
+        // 初回登録（未設定）は回数消費しない。2回目以降の変更のみ1週間2回まで
         if (currentNickname.length > 0) {
           if (nicknameChanges.length >= MAX_CHANGES_PER_WEEK) {
             const nextAt = getNextAvailableIso(nicknameChanges);
@@ -230,12 +223,16 @@ export async function PATCH(request: Request) {
           }
           nicknameChanges = [...nicknameChanges, nowIso];
         }
-        userMetadata.full_name = trimmed;
+        userMetadataChanges.full_name = trimmed;
       }
     }
 
+    let uploadedPath: string | null = null;
+    let previousOwnedPath: string | null = null;
+
+    // 2. プロフィール画像の検証・アップロード・回数制限
     if (avatarFile) {
-      const ext = ALLOWED_MIME_EXT[avatarFile.type];
+      const ext = Object.hasOwn(ALLOWED_MIME_EXT, avatarFile.type) ? ALLOWED_MIME_EXT[avatarFile.type] : null;
       if (!ext) {
         return NextResponse.json(
           { error: "プロフィール画像は JPG / PNG / WebP / GIF 形式のみ対応しています。" },
@@ -269,56 +266,59 @@ export async function PATCH(request: Request) {
         avatarChanges = [...avatarChanges, nowIso];
       }
 
-      await ensureAvatarBucket(supabaseAdmin);
-
-      const filePath = `${user.id}/avatar-${nowMs}.${ext}`;
-      const arrayBuffer = await avatarFile.arrayBuffer();
-      const { error: uploadError } = await supabaseAdmin.storage
-        .from(AVATAR_BUCKET)
-        .upload(filePath, Buffer.from(arrayBuffer), {
-          contentType: avatarFile.type,
-          upsert: true,
-        });
-
-      if (uploadError) {
-        return NextResponse.json(
-          { error: `画像をアップロードできませんでした: ${uploadError.message}` },
-          { status: 500 }
-        );
+      const bytes = new Uint8Array(await avatarFile.arrayBuffer());
+      if (!hasImageSignature(bytes, avatarFile.type)) {
+        return NextResponse.json({ error: "プロフィール画像の形式を確認できませんでした。" }, { status: 400 });
       }
 
-      const oldPath =
-        typeof userMetadata.shimre_avatar_path === "string" ? userMetadata.shimre_avatar_path : null;
-      if (oldPath && oldPath !== filePath) {
-        await supabaseAdmin.storage.from(AVATAR_BUCKET).remove([oldPath]).catch(() => {});
+      await ensureAvatarBucket(supabaseAdmin);
+
+      const filePath = `${user.id}/avatar-${randomUUID()}.${ext}`;
+      const { error: uploadError } = await supabaseAdmin.storage
+        .from(AVATAR_BUCKET)
+        .upload(filePath, bytes, { contentType: avatarFile.type, upsert: false });
+
+      if (uploadError) {
+        console.error("WEET avatar upload failed:", uploadError.message);
+        return NextResponse.json({ error: "画像をアップロードできませんでした。" }, { status: 500 });
+      }
+      uploadedPath = filePath;
+
+      // Legacy paths came from user metadata. Only consider this user's avatar files.
+      const oldPath = userMetadata.shimre_avatar_path;
+      if (typeof oldPath === "string" && oldPath.startsWith(`${user.id}/`) &&
+          /^avatar-(?:[0-9]+|[a-f0-9-]{36})\.(?:jpg|png|webp|gif)$/.test(oldPath.slice(user.id.length + 1))) {
+        previousOwnedPath = oldPath;
       }
 
       const { data: publicUrlData } = supabaseAdmin.storage
         .from(AVATAR_BUCKET)
         .getPublicUrl(filePath);
 
-      userMetadata.avatar_url = publicUrlData.publicUrl;
-      userMetadata.shimre_avatar_path = filePath;
+      userMetadataChanges.avatar_url = publicUrlData.publicUrl;
+      userMetadataChanges.shimre_avatar_path = filePath;
     }
-
-    appMetadata.shimre_profile_limits = {
-      nickname_changes: nicknameChanges,
-      avatar_changes: avatarChanges,
-    };
 
     const { data: updatedData, error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
       user.id,
       {
-        user_metadata: userMetadata,
-        app_metadata: appMetadata,
+        user_metadata: userMetadataChanges,
+        app_metadata: {
+          shimre_profile_limits: {
+            nickname_changes: nicknameChanges,
+            avatar_changes: avatarChanges,
+          },
+        },
       }
     );
 
     if (updateError || !updatedData.user) {
-      return NextResponse.json(
-        { error: updateError?.message || "プロフィールを保存できませんでした。" },
-        { status: 500 }
-      );
+      console.error("WEET profile update failed:", updateError?.message);
+      return NextResponse.json({ error: "プロフィールを保存できませんでした。" }, { status: 500 });
+    }
+    if (uploadedPath && previousOwnedPath && previousOwnedPath !== uploadedPath) {
+      const { error: cleanupError } = await supabaseAdmin.storage.from(AVATAR_BUCKET).remove([previousOwnedPath]);
+      if (cleanupError) console.error("WEET previous avatar cleanup failed:", cleanupError.message);
     }
 
     return NextResponse.json(
@@ -332,7 +332,7 @@ export async function PATCH(request: Request) {
   } catch (error: unknown) {
     console.error("WEET PATCH /api/profile failed:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "プロフィールを保存できませんでした。" },
+      { error: "プロフィールを保存できませんでした。" },
       { status: 500 }
     );
   }

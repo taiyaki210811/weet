@@ -1,80 +1,76 @@
 import { NextResponse } from "next/server";
-import Stripe from "stripe";
-import { createClient } from "@supabase/supabase-js";
+import type Stripe from "stripe";
+import { readBody, RequestBodyTooLarge } from "@/lib/requestBody";
+import { createSupabaseAdmin } from "@/lib/weetServer";
+import { bindBillingCustomer, getBillingLink, getLiveStripe, getStripe, hasActiveWeetSubscription, isWeetSubscription } from "@/lib/stripeServer";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
-  apiVersion: "2026-02-25.clover" as Stripe.LatestApiVersion,
-});
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
-
-export async function POST(req: Request) {
-  const body = await req.text();
-  const signature = req.headers.get("stripe-signature");
-
-  if (!signature || !process.env.STRIPE_WEBHOOK_SECRET) {
-    return NextResponse.json({ error: "Missing signature or webhook secret" }, { status: 400 });
-  }
-
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    console.error("Missing SUPABASE_SERVICE_ROLE_KEY");
-    return NextResponse.json({ error: "Server configuration error" }, { status: 500 });
-  }
+export async function POST(request: Request) {
+  const signature = request.headers.get("stripe-signature");
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!signature) return NextResponse.json({ error: "Missing signature" }, { status: 400 });
+  if (!secret) return NextResponse.json({ error: "Webhook unavailable" }, { status: 503 });
 
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(
-      body,
-      signature,
-      process.env.STRIPE_WEBHOOK_SECRET
-    );
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Webhook signature verification failed";
-    console.error("Webhook Signature Error:", msg);
-    return NextResponse.json({ error: msg }, { status: 400 });
+    const payload = await readBody(request, 512 * 1024);
+    event = getStripe().webhooks.constructEvent(Buffer.from(payload), signature, secret);
+  } catch (error) {
+    return NextResponse.json({ error: "Invalid webhook" }, { status: error instanceof RequestBodyTooLarge ? 413 : 400 });
   }
 
+  if (!event.livemode) return NextResponse.json({ received: true });
+
   try {
-    if (event.type === "checkout.session.completed") {
-      const session = event.data.object as Stripe.Checkout.Session;
-      const userId = session.metadata?.userId;
-      const email = session.customer_details?.email || session.customer_email;
-
-      if (userId) {
-        const { error } = await supabaseAdmin
-          .from("profiles")
-          .update({ is_pro: true })
-          .eq("id", userId);
-        if (error) throw error;
-      } else if (email) {
-        const { error } = await supabaseAdmin
-          .from("profiles")
-          .update({ is_pro: true })
-          .eq("email", email);
-        if (error) throw error;
-      } else {
-        throw new Error("No userId or email found in checkout session");
+    const stripe = getLiveStripe();
+    let subscription: Stripe.Subscription;
+    switch (event.type) {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
+        const session = event.data.object;
+        if (session.mode !== "subscription" || typeof session.subscription !== "string" ||
+          !["paid", "no_payment_required"].includes(session.payment_status)) {
+          return NextResponse.json({ received: true });
+        }
+        subscription = await stripe.subscriptions.retrieve(session.subscription);
+        break;
       }
+      case "customer.subscription.updated":
+      case "customer.subscription.deleted":
+        subscription = event.data.object;
+        break;
+      default:
+        return NextResponse.json({ received: true });
     }
 
-    if (event.type === "customer.subscription.deleted") {
-      const subscription = event.data.object as Stripe.Subscription;
-      const userId = subscription.metadata?.userId;
-      if (userId) {
-        const { error } = await supabaseAdmin
-          .from("profiles")
-          .update({ is_pro: false })
-          .eq("id", userId);
-        if (error) throw error;
-      }
+    const userId = subscription.metadata.userId;
+    const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
+    if (!subscription.livemode || !userId || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(userId) || !isWeetSubscription(subscription)) {
+      return NextResponse.json({ received: true });
     }
 
+    const admin = createSupabaseAdmin();
+    const linked = await getBillingLink(admin, userId);
+    if (linked && linked !== customerId) return NextResponse.json({ received: true });
+    if (!linked) {
+      const { data, error } = await admin.auth.admin.getUserById(userId);
+      if (error && error.status !== 404) throw error;
+      const customer = await stripe.customers.retrieve(customerId);
+      const email = data.user?.email_confirmed_at && data.user.email?.toLowerCase();
+      if (customer.deleted || !email || customer.email?.toLowerCase() !== email) {
+        return NextResponse.json({ received: true });
+      }
+      await bindBillingCustomer(admin, userId, customerId);
+    }
+
+    const checkedAt = new Date().toISOString();
+    const subscribed = await hasActiveWeetSubscription(stripe, customerId);
+    const { error } = await admin.rpc("weet_sync_subscription", {
+      stripe_customer: customerId, subscribed, checked_at: checkedAt,
+    });
+    if (error) throw error;
     return NextResponse.json({ received: true });
-  } catch (err) {
-    console.error("Webhook DB Update Error:", err);
-    return NextResponse.json({ error: "Database update failed" }, { status: 500 });
+  } catch (error) {
+    console.error("Weet Stripe webhook failed:", event.type, error instanceof Error ? error.name : "upstream error");
+    return NextResponse.json({ error: "Webhook processing failed" }, { status: 500 });
   }
 }

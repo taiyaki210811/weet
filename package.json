@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "predev": "node scripts/prepare-mediapipe.mjs",
+    "prebuild": "node scripts/prepare-mediapipe.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",

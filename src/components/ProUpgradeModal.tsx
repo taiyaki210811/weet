@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Crown, Check, Loader2, CreditCard, Settings } from "lucide-react";
 import { UserProfile } from "@/types/plan";
 import { Modal, SoftButton } from "@/components/cloud-ui";
+import { weetFetch } from "@/lib/supabase";
 
 type Props = {
   isOpen: boolean;
@@ -26,14 +27,7 @@ export function ProUpgradeModal({
     setCheckoutLoading(true);
     setErrorMsg("");
     try {
-      const res = await fetch("/api/stripe/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: profile.id,
-          email: profile.email,
-        }),
-      });
+      const res = await weetFetch("/api/stripe/checkout", { method: "POST" });
       const data = await res.json();
       if (!res.ok || !data.url) {
         throw new Error(data.error || "決済画面の起動に失敗しました");
@@ -50,11 +44,7 @@ export function ProUpgradeModal({
     setCheckoutLoading(true);
     setErrorMsg("");
     try {
-      const res = await fetch("/api/stripe/portal", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: profile.email }),
-      });
+      const res = await weetFetch("/api/stripe/portal", { method: "POST" });
       const data = await res.json();
       if (!res.ok || !data.url) {
         throw new Error(data.error || "管理画面を開けませんでした");

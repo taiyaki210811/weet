@@ -20,6 +20,7 @@ import {
 import {
   ALL_USED_INDICES,
   AVATAR_SPECIES,
+  AVATAR_STYLES,
   AvatarSpecies,
   AvatarStyle,
   getEvolutionLevel,
@@ -46,7 +47,8 @@ import {
   SoftButton,
 } from "@/components/cloud-ui";
 import type { HeaderMenuItem } from "@/components/cloud-ui/AppHeader";
-import { supabase } from "@/lib/supabase";
+import { supabase, weetFetch } from "@/lib/supabase";
+import { isObject, REUNION_INVITE } from "@/lib/weetProtocol";
 
 type CallState = "idle" | "searching" | "connected";
 
@@ -84,6 +86,7 @@ export default function RandomAvatarChatPage() {
   const [isMuted, setIsMuted] = useState(false);
   const [relayVerified, setRelayVerified] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
+  const [roomMaxSeconds, setRoomMaxSeconds] = useState<number | null>(null);
   const callSecondsRef = useRef(0);
   const searchRunRef = useRef(0);
   const matchRequestInFlightRef = useRef(false);
@@ -107,10 +110,6 @@ export default function RandomAvatarChatPage() {
   const [issuedReunionUrl, setIssuedReunionUrl] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const myReunionAgreeRef = useRef(false);
-  const partnerReunionAgreeRef = useRef(false);
-  const isInitiatorRef = useRef(false);
-  const hasIssuedPassRef = useRef(false);
   const isSkippingRef = useRef(false);
 
   // アバター設定
@@ -122,8 +121,8 @@ export default function RandomAvatarChatPage() {
   const speciesRef = useRef<AvatarSpecies>("fox");
 
   const currentPlan = profile?.is_pro ? PLAN_LIMITS.pro : PLAN_LIMITS.free;
-  const remainingCalls = profile ? Math.max(0, currentPlan.dailyCalls - profile.daily_calls_count) : null;
-  const remainingSeconds = Math.max(0, currentPlan.maxSeconds - callSeconds);
+  const remainingCalls = profile ? Math.max(0, currentPlan.dailyCalls - (profile.last_call_date === getTodayJST() ? profile.daily_calls_count : 0)) : null;
+  const remainingSeconds = Math.max(0, (roomMaxSeconds ?? currentPlan.maxSeconds) - callSeconds);
 
   useEffect(() => {
     uiSounds.enabled = soundFxEnabled;
@@ -151,9 +150,9 @@ export default function RandomAvatarChatPage() {
   const dataChannelRef = useRef<RTCDataChannel | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const roomIdRef = useRef<string | null>(null);
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
   const animFrameRef = useRef<number | null>(null);
-  const hasCountedCurrentCallRef = useRef(false);
   const remoteDataRef = useRef<{
     landmarks: LandmarkMap;
     theme?: ThemeColor;
@@ -219,20 +218,7 @@ export default function RandomAvatarChatPage() {
 
       if (error) throw error;
 
-      const today = getTodayJST();
-      let userProf = data as UserProfile;
-
-      if (userProf.last_call_date !== today) {
-        const { data: resetData } = await supabase
-          .from("profiles")
-          .update({ daily_calls_count: 0, last_call_date: today })
-          .eq("id", userProf.id)
-          .select()
-          .single();
-        if (resetData) userProf = resetData as UserProfile;
-      }
-
-      setProfile(userProf);
+      setProfile(data as UserProfile);
     } catch (e) {
       console.error("Profile load failed:", e);
       setProfile(null);
@@ -278,7 +264,7 @@ export default function RandomAvatarChatPage() {
     void refreshSharedProfile();
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === "visible") void refreshSharedProfile();
-    }, 2000);
+    }, 15_000);
     window.addEventListener("focus", refreshSharedProfile);
     return () => {
       active = false;
@@ -298,7 +284,7 @@ export default function RandomAvatarChatPage() {
     if (checkoutStatus === "success") {
       uiSounds.playChime();
       checkoutBannerTimer = setTimeout(
-        () => setCheckoutBanner("🎉 PROメンバーシップへのアップグレードが完了しました！"),
+        () => setCheckoutBanner("決済の確認中です。確認でき次第、PROプランが反映されます。"),
         0
       );
       window.history.replaceState({}, "", "/");
@@ -314,24 +300,13 @@ export default function RandomAvatarChatPage() {
     }
 
     const tokenFromUrl = params.get("reunion");
-    if (tokenFromUrl) {
-      fetch("/api/reunion", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "verify", token: tokenFromUrl }),
-      })
-        .then((r) => r.json())
-        .then((d) => setReunionValid(Boolean(d.valid)))
-        .catch(() => setReunionValid(false));
-    }
-
     const spaceFromUrl = params.get("space");
     initialLoadTimer = setTimeout(() => {
       void loadUserProfile();
     }, 0);
     urlStateTimer = setTimeout(() => {
       if (tokenFromUrl) setActiveReunionToken(tokenFromUrl);
-      if (spaceFromUrl) setPrivateSpaceCode(spaceFromUrl.toUpperCase());
+      if (spaceFromUrl) setPrivateSpaceCode(spaceFromUrl);
     }, 0);
 
     return () => {
@@ -342,6 +317,23 @@ export default function RandomAvatarChatPage() {
     };
   }, []);
 
+  const signedInId = profile?.id;
+  useEffect(() => {
+    if (!signedInId || !activeReunionToken) return;
+    let active = true;
+    void weetFetch("/api/reunion", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "verify", token: activeReunionToken }),
+    })
+      .then(async (response) => {
+        const result = await response.json();
+        if (active) setReunionValid(response.ok && result.valid === true);
+      })
+      .catch(() => { if (active) setReunionValid(false); });
+    return () => { active = false; };
+  }, [signedInId, activeReunionToken]);
+
   useEffect(() => {
     const profileId = profile?.id;
     if (!profileId || landmarkerRef.current) return;
@@ -350,7 +342,7 @@ export default function RandomAvatarChatPage() {
       try {
         setStatusText("1/2: エンジン準備中...");
         const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+          "/mediapipe"
         );
 
         if (!active) return;
@@ -402,11 +394,22 @@ export default function RandomAvatarChatPage() {
     setProModalOpen(true);
   };
 
-  const handleCreatePrivateSpace = () => {
-    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
-    setPrivateSpaceCode(code);
-    window.history.replaceState({}, "", `/?space=${code}`);
-    uiSounds.playChime();
+  const handleCreatePrivateSpace = async () => {
+    try {
+      const response = await weetFetch("/api/reunion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "private" }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.token) throw new Error(result.error || "招待リンクを作成できませんでした。");
+      setPrivateSpaceCode(result.token);
+      setActiveReunionToken(null);
+      window.history.replaceState({}, "", `/?space=${encodeURIComponent(result.token)}`);
+      uiSounds.playChime();
+    } catch (error) {
+      setStatusText(error instanceof Error ? error.message : "招待リンクを作成できませんでした。");
+    }
   };
 
   const handleExitPrivateSpace = () => {
@@ -490,8 +493,7 @@ export default function RandomAvatarChatPage() {
       }
 
       if (searchRunRef.current !== searchRun) return;
-      hasCountedCurrentCallRef.current = false;
-      isSkippingRef.current = false;
+        isSkippingRef.current = false;
       callSecondsRef.current = 0;
       setCallSeconds(0);
       setCallState("searching");
@@ -510,39 +512,43 @@ export default function RandomAvatarChatPage() {
         if (searchRunRef.current !== searchRun || matchRequestInFlightRef.current) return;
         matchRequestInFlightRef.current = true;
         try {
-          const res = await fetch("/api/signal", {
+          const res = await weetFetch("/api/signal", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action: "match",
-              userId: profile.id,
-              isPro: profile.is_pro,
               moodTag: profile.is_pro ? moodTag : "any",
               privateCode: privateSpaceCode || undefined,
-              reunionToken: targetReunionToken || undefined,
+              reunionToken: privateSpaceCode ? undefined : targetReunionToken || undefined,
             }),
           });
           const data = await res.json();
 
           if (searchRunRef.current !== searchRun) {
             if (data.status === "matched" && data.roomId) {
-              await fetch("/api/signal", {
+              await weetFetch("/api/signal", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   action: "send",
-                  userId: profile.id,
                   roomId: data.roomId,
                   type: "leave",
                 }),
               });
             } else {
-              await fetch("/api/signal", {
+              await weetFetch("/api/signal", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ action: "cancel", userId: profile.id }),
+                body: JSON.stringify({ action: "cancel" }),
               });
             }
+            return;
+          }
+
+          if (!res.ok) {
+            cleanupCall(true);
+            setCallState("idle");
+            setStatusText(data.error || "マッチングできませんでした。");
             return;
           }
 
@@ -550,7 +556,11 @@ export default function RandomAvatarChatPage() {
             if (pollTimerRef.current) clearInterval(pollTimerRef.current);
             if (roomIdRef.current) return;
             roomIdRef.current = data.roomId;
-            isInitiatorRef.current = data.isInitiator;
+            setActiveRoomId(data.roomId);
+            setRoomMaxSeconds(data.maxSeconds);
+            setProfile((current) => current && {
+              ...current, daily_calls_count: data.count, last_call_date: data.date,
+            });
             setStatusText("マッチング成功！安全ルートで接続中...");
             await setupWebRTC(data.roomId, data.isInitiator);
           }
@@ -580,10 +590,10 @@ export default function RandomAvatarChatPage() {
     roomIdRef.current = null;
 
     if (notifyServer && currentRoom) {
-      await fetch("/api/signal", {
+      await weetFetch("/api/signal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "send", userId: profile.id, roomId: currentRoom, type: "leave" }),
+        body: JSON.stringify({ action: "send", roomId: currentRoom, type: "leave" }),
       }).catch(() => {});
     }
 
@@ -603,53 +613,26 @@ export default function RandomAvatarChatPage() {
     }, 400);
   };
 
-  const checkAndIssueReunionPass = async () => {
-    if (
-      myReunionAgreeRef.current &&
-      partnerReunionAgreeRef.current &&
-      isInitiatorRef.current &&
-      !hasIssuedPassRef.current
-    ) {
-      hasIssuedPassRef.current = true;
-      try {
-        const res = await fetch("/api/reunion", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "create" }),
-        });
-        const data = await res.json();
-        if (data.token) {
-          const url = `${window.location.origin}/?reunion=${data.token}`;
-          setIssuedReunionUrl(url);
-          uiSounds.playChime();
-          if (dataChannelRef.current?.readyState === "open") {
-            dataChannelRef.current.send(
-              JSON.stringify({ sysType: "reunion-token", token: data.token })
-            );
-          }
-        }
-      } catch (e) {
-        console.error("Failed to create reunion pass:", e);
-      }
-    }
-  };
-
-  const handleToggleReunionAgree = () => {
+  const handleToggleReunionAgree = async () => {
     if (!profile?.is_pro) {
       openProModal("「また話したい♡」＆再会パス発行はPRO限定機能です！");
       return;
     }
-
-    const nextState = !myReunionAgree;
-    setMyReunionAgree(nextState);
-    myReunionAgreeRef.current = nextState;
-
-    if (dataChannelRef.current?.readyState === "open") {
-      dataChannelRef.current.send(
-        JSON.stringify({ sysType: "reunion-agree", agree: nextState })
-      );
+    const roomId = roomIdRef.current;
+    if (!roomId) return;
+    const agree = !myReunionAgree;
+    try {
+      const response = await weetFetch("/api/signal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "agree", roomId, data: agree }),
+      });
+      const result = await response.json();
+      if (!response.ok || result.status !== "open") throw new Error(result.error || "同意を保存できませんでした。");
+      if (roomIdRef.current === roomId) setMyReunionAgree(agree);
+    } catch (error) {
+      setStatusText(error instanceof Error ? error.message : "同意を保存できませんでした。");
     }
-    checkAndIssueReunionPass();
   };
 
   const copyReunionUrl = () => {
@@ -663,7 +646,11 @@ export default function RandomAvatarChatPage() {
     if (!profile) return;
     try {
       const pendingIceCandidates: RTCIceCandidateInit[] = [];
-      const turnRes = await fetch("/api/turn", { method: "POST" });
+      const turnRes = await weetFetch("/api/turn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roomId }),
+      });
       if (!turnRes.ok) {
         setStatusText("TURNサーバーの取得に失敗しました");
         endCall();
@@ -716,12 +703,11 @@ export default function RandomAvatarChatPage() {
 
       pc.onicecandidate = async (event) => {
         if (event.candidate && roomIdRef.current === roomId) {
-          await fetch("/api/signal", {
+          await weetFetch("/api/signal", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action: "send",
-              userId: profile.id,
               roomId,
               type: "candidate",
               data: event.candidate,
@@ -742,24 +728,6 @@ export default function RandomAvatarChatPage() {
               : "通話中 — プライバシー完全保護モード"
           );
 
-          if (!hasCountedCurrentCallRef.current) {
-            hasCountedCurrentCallRef.current = true;
-            const today = getTodayJST();
-            const nextCount =
-              profile.last_call_date === today ? profile.daily_calls_count + 1 : 1;
-
-            const { data: updatedProf } = await supabase
-              .from("profiles")
-              .update({ daily_calls_count: nextCount, last_call_date: today })
-              .eq("id", profile.id)
-              .select()
-              .single();
-
-            if (updatedProf) {
-              setProfile(updatedProf as UserProfile);
-            }
-          }
-
           const stats = await pc.getStats();
           stats.forEach((report) => {
             if (report.type === "candidate-pair" && report.state === "succeeded") {
@@ -776,7 +744,7 @@ export default function RandomAvatarChatPage() {
               endCall();
             } else {
               setStatusText("相手が退出しました。次の相手を探しています...");
-              skipToNext(false);
+              void skipToNext();
             }
           }
         }
@@ -786,30 +754,37 @@ export default function RandomAvatarChatPage() {
         dataChannelRef.current = channel;
         channel.onmessage = (e) => {
           try {
-            const parsed = JSON.parse(e.data);
-            if (parsed.sysType === "reunion-agree") {
-              partnerReunionAgreeRef.current = Boolean(parsed.agree);
-              setPartnerReunionAgree(Boolean(parsed.agree));
-              if (parsed.agree) uiSounds.playChime();
-              checkAndIssueReunionPass();
-              return;
-            }
-            if (parsed.sysType === "reunion-token" && parsed.token) {
-              setIssuedReunionUrl(`${window.location.origin}/?reunion=${parsed.token}`);
-              uiSounds.playChime();
-              return;
-            }
-            if (parsed.sysType === "topic-card" && parsed.question) {
+            if (typeof e.data !== "string" || e.data.length > 16_000) return;
+            const parsed: unknown = JSON.parse(e.data);
+            if (!isObject(parsed)) return;
+
+            if (parsed.sysType === "topic-card" && typeof parsed.question === "string") {
               setActiveTopic({
-                deckTitle: parsed.deckTitle || "お題",
-                emoji: parsed.emoji || "✨",
-                question: parsed.question,
+                deckTitle: typeof parsed.deckTitle === "string" ? parsed.deckTitle.slice(0, 60) : "お題",
+                emoji: typeof parsed.emoji === "string" ? parsed.emoji.slice(0, 12) : "✨",
+                question: parsed.question.slice(0, 300),
                 sender: "partner",
               });
               uiSounds.playChime();
               return;
             }
-            remoteDataRef.current = parsed;
+
+            if (!isObject(parsed.landmarks)) return;
+            const landmarks: LandmarkMap = {};
+            for (const index of ALL_USED_INDICES) {
+              const point = parsed.landmarks[index];
+              if (!isObject(point) || typeof point.x !== "number" || typeof point.y !== "number" ||
+                !Number.isFinite(point.x) || !Number.isFinite(point.y) ||
+                Math.abs(point.x) > 4 || Math.abs(point.y) > 4) return;
+              landmarks[index] = { x: point.x, y: point.y };
+            }
+            const themeName = isObject(parsed.theme) ? parsed.theme.name : null;
+            remoteDataRef.current = {
+              landmarks,
+              theme: THEMES.find((item) => item.name === themeName),
+              style: AVATAR_STYLES.find((item) => item.id === parsed.style)?.id,
+              species: AVATAR_SPECIES.find((item) => item.id === parsed.species)?.id,
+            };
           } catch {}
         };
       };
@@ -820,41 +795,40 @@ export default function RandomAvatarChatPage() {
 
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
-        await fetch("/api/signal", {
+        await weetFetch("/api/signal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "send", userId: profile.id, roomId, type: "offer", data: offer }),
+          body: JSON.stringify({ action: "send", roomId, type: "offer", data: offer }),
         });
       } else {
         pc.ondatachannel = (event) => setupDataChannel(event.channel);
       }
 
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      let polling = false;
       pollTimerRef.current = setInterval(async () => {
-        if (roomIdRef.current !== roomId) return;
-
-        const res = await fetch("/api/signal", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "poll", userId: profile.id, roomId }),
-        });
-        const data = await res.json();
-
-        if (data.status === "closed") {
-          if (roomIdRef.current === roomId && !isSkippingRef.current) {
-            if (privateSpaceCode) {
-              setStatusText("友達がルームから退出しました");
-              endCall();
-            } else {
-              setStatusText("相手が退出しました。次の相手を探しています...");
-              skipToNext(false);
-            }
+        if (polling || roomIdRef.current !== roomId) return;
+        polling = true;
+        try {
+          const res = await weetFetch("/api/signal", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "poll", roomId }),
+          });
+          if (roomIdRef.current !== roomId) return;
+          if (res.status === 401) {
+            setStatusText("ログイン状態を確認してください。");
+            void endCall();
+            return;
           }
-          return;
-        }
+          if (!res.ok) return;
+          const data = await res.json();
+          setPartnerReunionAgree(data.partnerAgreed === true);
+          if (typeof data.reunionToken === "string" && REUNION_INVITE.test(data.reunionToken)) {
+            setIssuedReunionUrl(`${window.location.origin}/?reunion=${data.reunionToken}`);
+          }
 
-        for (const msg of data.messages || []) {
-          if (msg.type === "leave") {
+          if (data.status === "closed") {
             if (roomIdRef.current === roomId && !isSkippingRef.current) {
               if (privateSpaceCode) {
                 setStatusText("友達がルームから退出しました");
@@ -866,26 +840,33 @@ export default function RandomAvatarChatPage() {
             }
             return;
           }
-          if (msg.type === "offer") {
-            await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
-            await flushPendingIceCandidates();
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            await fetch("/api/signal", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "send", userId: profile.id, roomId, type: "answer", data: answer }),
-            });
-          } else if (msg.type === "answer") {
-            await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
-            await flushPendingIceCandidates();
-          } else if (msg.type === "candidate" && msg.data) {
-            try {
-              await addIceCandidate(msg.data as RTCIceCandidateInit);
-            } catch (error) {
-              console.error("Failed to add ICE candidate:", error);
+
+          for (const msg of data.messages || []) {
+            if (msg.type === "offer") {
+              await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+              await flushPendingIceCandidates();
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              await weetFetch("/api/signal", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "send", roomId, type: "answer", data: answer }),
+              });
+            } else if (msg.type === "answer") {
+              await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+              await flushPendingIceCandidates();
+            } else if (msg.type === "candidate" && msg.data) {
+              try {
+                await addIceCandidate(msg.data as RTCIceCandidateInit);
+              } catch (error) {
+                console.error("Failed to add ICE candidate:", error);
+              }
             }
           }
+        } catch {
+          // Retry a transient signaling failure on the next poll.
+        } finally {
+          polling = false;
         }
       }, 1000);
     } catch (err) {
@@ -1002,11 +983,11 @@ export default function RandomAvatarChatPage() {
     setRelayVerified(false);
     setActiveTopic(null);
 
+    setActiveRoomId(null);
+    setRoomMaxSeconds(null);
+    setIssuedReunionUrl(null);
     setMyReunionAgree(false);
     setPartnerReunionAgree(false);
-    myReunionAgreeRef.current = false;
-    partnerReunionAgreeRef.current = false;
-    hasIssuedPassRef.current = false;
 
     if (remoteAudioRef.current) {
       remoteAudioRef.current.srcObject = null;
@@ -1037,18 +1018,17 @@ export default function RandomAvatarChatPage() {
 
     if (profile) {
       if (currentRoom) {
-        await fetch("/api/signal", {
+        await weetFetch("/api/signal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "send", userId: profile.id, roomId: currentRoom, type: "leave" }),
+          body: JSON.stringify({ action: "send", roomId: currentRoom, type: "leave" }),
         }).catch(() => {});
       } else {
-        await fetch("/api/signal", {
+        await weetFetch("/api/signal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "cancel",
-            userId: profile.id,
             reunionToken: activeReunionToken || undefined,
           }),
         }).catch(() => {});
@@ -1067,7 +1047,7 @@ export default function RandomAvatarChatPage() {
   useEffect(() => {
     if (callState !== "connected") return;
 
-    const maxSec = profile?.is_pro ? PLAN_LIMITS.pro.maxSeconds : PLAN_LIMITS.free.maxSeconds;
+    const maxSec = roomMaxSeconds ?? (profile?.is_pro ? PLAN_LIMITS.pro.maxSeconds : PLAN_LIMITS.free.maxSeconds);
     const timer = setInterval(() => {
       const next = callSecondsRef.current + 1;
       callSecondsRef.current = next;
@@ -1076,15 +1056,13 @@ export default function RandomAvatarChatPage() {
       if (next >= maxSec) {
         clearInterval(timer);
         setStatusText(
-          profile?.is_pro
-            ? "最大通話時間（10分）に達したため通話を終了しました"
-            : "無料プランの最大通話時間（2分30秒）に達しました！PROなら10分まで話せます"
+          `最大通話時間（${formatDuration(maxSec)}）に達しました。`
         );
         void endCallRef.current();
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [callState, profile?.is_pro]);
+  }, [callState, profile?.is_pro, roomMaxSeconds]);
 
   useEffect(() => {
     return () => {
@@ -1378,7 +1356,7 @@ export default function RandomAvatarChatPage() {
         <ReportModal
           isOpen={reportModalOpen}
           onClose={() => setReportModalOpen(false)}
-          reporterId={profile.id}
+          roomId={activeRoomId}
           onReported={() => {
             setStatusText("通報を受け付け、相手をブロックしました");
             endCall();

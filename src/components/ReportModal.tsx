@@ -4,39 +4,41 @@ import React, { useState } from "react";
 import { ShieldAlert, Loader2 } from "lucide-react";
 import { Modal, PillButton } from "@/components/cloud-ui";
 
-const REPORT_REASONS = [
-  "暴言・誹謗中傷・ハラスメント",
-  "不快・卑猥な発言や音声",
-  "スパム・宣伝・荒らし行為",
-  "その他規約違反",
-];
+import { weetFetch } from "@/lib/supabase";
+import { REPORT_REASONS } from "@/lib/weetProtocol";
 
 type Props = {
   isOpen: boolean;
   onClose: () => void;
-  reporterId: string;
+  roomId: string | null;
   onReported: () => void;
 };
 
-export function ReportModal({ isOpen, onClose, reporterId, onReported }: Props) {
-  const [selectedReason, setSelectedReason] = useState(REPORT_REASONS[0]);
+export function ReportModal({ isOpen, onClose, roomId, onReported }: Props) {
+  const [selectedReason, setSelectedReason] = useState<string>(REPORT_REASONS[0]);
   const [submitting, setSubmitting] = useState(false);
 
+  const [error, setError] = useState("");
+
   const handleSubmit = async () => {
+    setError("");
     setSubmitting(true);
     try {
-      await fetch("/api/report", {
+      const response = await weetFetch("/api/signal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          reporterId,
-          reason: selectedReason,
+          action: "report",
+          roomId,
+          data: selectedReason,
         }),
       });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "通報できませんでした。");
       onReported();
       onClose();
     } catch (e) {
-      console.error("Report failed:", e);
+      setError(e instanceof Error ? e.message : "通報できませんでした。");
     } finally {
       setSubmitting(false);
     }
@@ -83,11 +85,13 @@ export function ReportModal({ isOpen, onClose, reporterId, onReported }: Props) 
         })}
       </div>
 
+      {error && <p className="message message-error" role="alert">{error}</p>}
+
       <PillButton
         type="button"
         tone="pink"
         onClick={handleSubmit}
-        disabled={submitting}
+        disabled={submitting || !roomId}
         className="w-full !min-h-[48px] text-sm flex items-center justify-center gap-2 text-[#a54f69]"
       >
         {submitting && <Loader2 className="w-4 h-4 animate-spin" />}

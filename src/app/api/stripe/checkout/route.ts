@@ -1,57 +1,39 @@
 import { NextResponse } from "next/server";
-import Stripe from "stripe";
+import { ApiError, limitRequests, withWeetUser } from "@/lib/weetServer";
+import {
+  bindBillingCustomer, findLegacyCustomer, getBillingLink, getBillingOrigin, getPriceId,
+  getLiveStripe, getVerifiedEmail, hasActiveWeetSubscription,
+} from "@/lib/stripeServer";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
-  apiVersion: "2026-02-25.clover" as Stripe.LatestApiVersion,
-});
-
-export async function POST(req: Request) {
-  try {
-    const { userId, email } = await req.json();
-    if (!userId || !email) {
-      return NextResponse.json({ error: "ユーザー情報が不足しています" }, { status: 400 });
-    }
-
-    const priceId =
-      process.env.STRIPE_PRO_PRICE_ID ||
-      process.env.STRIPE_PRICE_ID ||
-      process.env.NEXT_PUBLIC_STRIPE_PRICE_ID;
-
-    if (!priceId) {
-      return NextResponse.json(
-        { error: ".env.local に Stripe の料金ID（price_...）が設定されていません" },
-        { status: 500 }
-      );
-    }
-
-    const origin = req.headers.get("origin") || "http://localhost:3000";
-
-    const session = await stripe.checkout.sessions.create({
-      mode: "subscription",
-      allow_promotion_codes: true,
-      customer_email: email,
-      line_items: [
-        {
-          price: priceId,
-          quantity: 1,
-        },
-      ],
-      metadata: {
-        userId,
-      },
-      subscription_data: {
-        metadata: {
-          userId,
-        },
-      },
-      success_url: `${origin}/?checkout=success`,
-      cancel_url: `${origin}/?checkout=cancel`,
-    });
-
-    return NextResponse.json({ url: session.url });
-  } catch (err: unknown) {
-    console.error("Stripe Checkout Error:", err);
-    const msg = err instanceof Error ? err.message : "決済セッションの作成に失敗しました";
-    return NextResponse.json({ error: msg }, { status: 500 });
+export const POST = withWeetUser(async (_request, user, admin) => {
+  const email = getVerifiedEmail(user);
+  await limitRequests("checkout", user.id, 6, 300);
+  const stripe = getLiveStripe();
+  const price = getPriceId();
+  let customer = await getBillingLink(admin, user.id);
+  if (!customer) {
+    const legacy = await findLegacyCustomer(stripe, user);
+    const id = legacy ?? (await stripe.customers.create({
+      email, metadata: { weetUserId: user.id },
+    }, { idempotencyKey: `weet-customer-${user.id}` })).id;
+    customer = await bindBillingCustomer(admin, user.id, id);
   }
-}
+  if (await hasActiveWeetSubscription(stripe, customer)) {
+    throw new ApiError(409, "既に有効なPROプランがあります。Stripe管理画面から確認してください。");
+  }
+
+  const origin = getBillingOrigin();
+  const session = await stripe.checkout.sessions.create({
+    mode: "subscription",
+    customer,
+    client_reference_id: user.id,
+    allow_promotion_codes: true,
+    line_items: [{ price, quantity: 1 }],
+    metadata: { userId: user.id },
+    subscription_data: { metadata: { userId: user.id } },
+    success_url: `${origin}/?checkout=success`,
+    cancel_url: `${origin}/?checkout=cancel`,
+  }, { idempotencyKey: `weet-checkout-${user.id}-${price}-${Math.floor(Date.now() / 300_000)}` });
+  if (!session.url) throw new ApiError(502, "決済画面を開けませんでした。");
+  return NextResponse.json({ url: session.url });
+});
